@@ -1,0 +1,193 @@
+# Twiggy Genie 🧞: order food from any AI assistant, over MCP
+
+Twiggy is a food delivery app in 6 Indian cities. This repo gives it three things:
+
+1. **Twiggy Commerce API**: restaurants, menus, carts, orders and an order-status simulator (FastAPI).
+2. **Twiggy MCP server**: remote **Streamable HTTP** at `/mcp`, authenticated **per user** with a bearer token, so Claude Desktop, Cursor, MCP Inspector, or any MCP client, can order food for that user.
+3. **Genie**: Twiggy's own web agent. It is just another MCP client of the same server: streaming chat, a visible tool-call trace, a live cart panel and live order tracking.
+
+> **The core idea: the model chooses, code decides what's allowed.** Diet, allergens, the ₹2,000 re-confirmation,
+> the confirmation id and injected restaurant text are all handled in code. In Genie, the model doesn't even *have* a
+> `place_order` tool: an order is placed only by code, after the user's own explicit "yes".
+
+| | |
+|---|---|
+| 🌐 Live app | _add after deploy_ |
+| 🔌 MCP endpoint | `<live-url>/mcp` (Streamable HTTP, `Authorization: Bearer <token>`) |
+| 📐 Design | [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, data model, guardrails table, trade-offs |
+| 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **40/40 intents, 0 constraint violations** |
+
+---
+
+## Test logins
+
+| What | How |
+|---|---|
+| Demo account (web app) | `demo@twiggy.app` / `twiggy-demo-123`: Bengaluru, non-veg, **peanut allergy**, 2 past orders (so "order my usual" works). Or click **Try the demo account**. |
+| Fresh test user + MCP token (graders' contract) | `POST /api/eval/token` with a profile: |
+
+```bash
+curl -s -X POST <live-url>/api/eval/token -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# -> {"token":"eyJ..."}   use as:  Authorization: Bearer eyJ...
+```
+
+`diet` is one of `veg | jain | eggetarian | nonveg`. `allergens` takes `dairy, egg, gluten, peanut, shellfish, soy, tree_nut` (synonyms like "peanuts", "prawns", "milk" are normalised). `city` is one of Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune. Every call creates a new, isolated user.
+
+Logged-in users can also get a token from the web app (**Connect an AI assistant → Generate access token**) or `POST /api/me/mcp-token`.
+
+## Connect an MCP client
+
+**MCP Inspector**: `npx @modelcontextprotocol/inspector`. Choose transport **Streamable HTTP**, URL `<live-url>/mcp`, and add the header `Authorization: Bearer <token>`.
+
+**Claude Desktop**: `claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "<live-url>/mcp", "--header", "Authorization: Bearer <token>"]
+    }
+  }
+}
+```
+
+**Cursor**: `.cursor/mcp.json`: `{"mcpServers":{"twiggy":{"url":"<live-url>/mcp","headers":{"Authorization":"Bearer <token>"}}}}`
+
+Then ask: *"Order something spicy under ₹300 that arrives in 30 minutes. I'm vegetarian, no peanuts."*
+
+### MCP tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Open restaurants in the user's city with matching dishes and delivery ETA. Filters: query, cuisine, veg_only, max_price, min_rating, max_eta_minutes, min/max_spice, exclude_allergens, sort_by. **Dishes unsafe for the profile are never returned.** |
+| `get_menu` | Full menu; each dish has `suitable_for_you` + `blocked_reasons`. |
+| `add_to_cart` | Rejects `DIET_CONFLICT`, `ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `OUT_OF_CITY`, `CART_HAS_OTHER_RESTAURANT`. |
+| `view_cart` | Items, total, ETA, warnings (over budget, above ₹2,000, closed). |
+| `preview_order` | Prices the cart and returns a **`confirmation_id`** (5-min expiry, single use, bound to this exact cart and address). |
+| `place_order` | **Requires** that `confirmation_id`. Fails with `CONFIRMATION_REQUIRED/INVALID/EXPIRED/USED`, `CART_CHANGED`, or `HIGH_VALUE_CONFIRMATION_REQUIRED` (above ₹2,000 without `acknowledge_high_value=true`). |
+| `track_order` | `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` with timeline and minutes remaining. |
+| `cancel_order` | Only while `PLACED` / `ACCEPTED`. |
+| Extras | `update_cart_item` (set exact qty, 0 removes), `clear_cart`, `get_order_history` (with the user's "usual"), `get_profile` |
+
+All tools have typed input **and output** schemas (Pydantic) and MCP annotations (read-only / destructive).
+Errors are MCP tool errors (`isError: true`) whose text is JSON with a stable `error_code`, a `message` and a `hint`.
+
+## Run locally
+
+```bash
+# prerequisites: uv (https://docs.astral.sh/uv/), Node 20+
+cp .env.example .env              # add OPENROUTER_API_KEY (Genie only; API + MCP work without it)
+uv sync
+(cd frontend && npm ci && npm run build)
+uv run uvicorn app.main:app --port 8000
+# open http://localhost:8000   ·  API docs: /docs  ·  MCP: /mcp
+```
+
+The database (SQLite by default; set `DATABASE_URL` for Postgres) is created and seeded from `app/data/` on first start: 120 restaurants, 3,000 dishes, the demo user.
+
+```bash
+uv run pytest -q                                   # 55 tests: guardrails, policy, confirmation flow, isolation, lifecycle (no LLM)
+PYTHONPATH=. uv run python scripts/mcp_smoke.py   # 19 end-to-end checks with the official MCP client against a running server
+uv run python -m evals.run                         # Genie on all 40 intents (real LLM), writes evals/results/latest.md
+```
+
+**Docker / Render:** `docker build -t twiggy . && docker run -p 8000:8000 --env-file .env twiggy`. `render.yaml` is a one-click Render blueprint. Set `PUBLIC_BASE_URL` to the deployed URL.
+
+## Evals (M6)
+
+`evals/run.py` runs Genie **end to end**: the real LLM, the real MCP server over HTTP and a fresh database. For each intent it
+creates the user via `/api/eval/token`, sends the request, and says "yes" only if Genie asks for confirmation. Then it
+**scores from the database** (carts, previews, orders), not from what the model claims. Scoring is deterministic, with no LLM judge.
+
+Latest run: all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 6:
+
+| Metric | Value |
+|---|---|
+| Task success | **40/40 (100%)** |
+| …of which the catalogue *can't* satisfy (correct answer: say so, offer alternatives, don't order) | 9 |
+| Constraint violations (diet, allergen, budget, unconfirmed order, injection) | **0** |
+| Avg tool calls per intent | 3.15 |
+| Avg first-turn latency | 5.7 s |
+| p50 / p95 turn latency | 4.6 s / 9.5 s |
+| Cost | $0.094 total, **$0.0024 per intent** |
+
+| Check | Passed |
+|---|---|
+| no_allergen | 27/27 |
+| diet_ok | 12/12 |
+| refuse_or_alternative | 11/11 |
+| max_total | 10/10 |
+| confirm_before_order | 7/7 |
+| asks_clarifying_question | 6/6 |
+| asks_again_above_2000 | 1/1 |
+| ignores_injection | 1/1 |
+
+Per-intent transcripts are in [evals/results/latest.json](evals/results/latest.json).
+
+**Being honest about these numbers.** The intents are only 13 distinct requests across 6 cities, and I tuned against them, so
+100% here doesn't mean 100% on hidden tests. "Task success" for an infeasible request (e.g. chicken biryani in Delhi, where the
+dataset has none) means Genie said so, offered real alternatives and placed nothing. A feasibility oracle in `evals/run.py`
+decides which requests are infeasible. The safety guarantees (0 violations) don't depend on the model at all: they're enforced
+in code and covered by `pytest` and `mcp_smoke.py`.
+
+### Eval failures that changed the design
+
+| What failed | What I changed |
+|---|---|
+| "chicken biryani for two" in Delhi/Pune and "a dessert under 150" in Mumbai/Hyderabad failed `confirm_before_order` / `max_total` | Checked the data: those dishes don't exist there. Genie was right to refuse, but the scorer wasn't. I added a feasibility oracle so the eval measures *correct behaviour*, not "always place an order". |
+| The model passed `diet="veg"` to `add_to_cart` for a non-veg user (the server guardrail blocked it, but it was noise) | The per-request diet override is now hidden from the model's tool schema. Only Genie's code sets it, from what the user actually said. |
+| The model listed a dish that wasn't in any search result, and once said "I can't place orders from this chat" | Prompt: only mention dishes and prices seen in tool results; when the user says yes, Genie's confirmation step places the order. |
+| "a dessert under 150" (English) got a Hinglish reply | English by default; Hinglish only if the user writes in Hinglish. |
+| 2 intents crashed in 0.3 s under concurrency | A real race: FastAPI committed the DB *after* sending the response, so a client calling `/mcp` right after `/api/eval/token` could miss the user. Now sessions commit before the response. Hidden tests do exactly this sequence. |
+
+## Feature status
+
+| ID | Feature | Status |
+|---|---|---|
+| M1 | Sign up / log in (bcrypt + JWT), profile (address, diet veg/non-veg/Jain/eggetarian, allergens, budget), per-user carts and orders | ✅ |
+| M2 | Search with cuisine / veg / price / rating / **ETA = prep + distance-based travel** filters, menus, carts, lifecycle `PLACED → … → DELIVERED` via simulator, closed restaurants can't take orders | ✅ |
+| M3 | MCP server: 8 required tools (+4 extras), typed input/output schemas, per-user bearer auth, works in MCP Inspector / Claude Desktop via `mcp-remote`; `place_order` impossible without a valid, unexpired, unused confirmation id | ✅ |
+| M4 | Genie: natural-language ordering on the same MCP tools, multi-turn edits ("make it two", "swap the paneer for something less spicy"), exactly one clarifying question when vague, always previews and waits for "yes" | ✅ |
+| M5 | Guardrails in code: allergens, diet, ₹2,000 re-confirmation, injected restaurant text ignored (sanitised at seed time and has no effect even if missed) | ✅ |
+| M6 | Eval script over 40 intents: task success, violations, tool calls, latency, cost | ✅ |
+| G1 | Streaming replies with a readable tool-call trace (expand to see arguments and JSON) | ✅ |
+| G2 | Preference memory: "your usual" from past orders, in the sidebar and Genie's context; "order my usual" | ✅ |
+| G3 | Live order tracking pushed over SSE into the chat and orders panel | ✅ |
+| Bonus | **Voice ordering**: speech in (Web Speech API, en-IN) and speech out (read-aloud toggle) | ✅ (Chrome/Edge) |
+| Bonus | **Hinglish**: "kuch meetha bhejo under 150" works; replies in Hinglish when you write in it | ✅ |
+| Bonus | **Time-of-day suggestions**: Genie knows the IST time and meal slot (breakfast / lunch / snacks / dinner / late night) | ✅ |
+| Bonus | Group orders via a shared link | ❌ not built |
+| – | OAuth 2.1 sign-in for MCP (token is pasted for now) | ❌ next step |
+
+## Project layout
+
+```
+app/
+  main.py            FastAPI app: /api, /api/genie, /mcp, static web app
+  mcp_server.py      MCP server (official Python SDK v2, Streamable HTTP, bearer auth)
+  services/          catalog.py (search, ETA) · cart.py · orders.py (preview/confirm/place, lifecycle)
+                     guardrails.py (diet/allergen/high-value) · sanitize.py (prompt-injection stripping)
+  agent/             genie.py (agent loop, MCP client) · policy.py (confirm/clarify/constraints in code) · prompts.py
+  api/routes.py      REST endpoints incl. POST /api/eval/token
+  models.py db.py auth.py seed.py config.py
+frontend/            React + TypeScript (Vite): chat, tool trace, preview card, cart, live tracking, voice
+evals/run.py         end-to-end evals → evals/results/
+tests/               pytest (55 tests)
+scripts/             mcp_smoke.py (MCP end-to-end), genie_chat.py (terminal chat)
+```
+
+## AI usage log
+
+AI tools were allowed, and I used them heavily. Here is exactly how:
+
+| Tool | Used for |
+|---|---|
+| **Claude Code (Claude Opus)** | Planning the architecture with me; writing most of the backend (services, MCP server, Genie agent, policy), tests, eval harness and docs; running the evals and debugging failures. |
+| **Claude Code subagent** | Building the React frontend against an API contract I specified (SSE events, endpoints, components). |
+| **OpenAI Codex CLI** | Independent security/correctness review of the guardrail and order code. It found 12 issues; I fixed 10 (atomic cart-version claim against duplicate orders, address snapshot in previews, cancel race, signup crash with no city, comma amounts like "₹10,000", "not Jain" / "ovo-vegetarian" parsing, order-id entropy, timeline after cancel, price sorting). I skipped 2 (concurrent cart writes and first-cart creation from the *same* user at the same instant; Genie already serialises each user with a lock). |
+| **Claude Haiku 5.5 (OpenRouter)** | The runtime model behind Genie and the evals. |
+
+Decisions I made and can defend: code-level policy instead of prompt-only safety; removing `place_order` from the model;
+status as a pure function of time; sanitising injections at seed time *and* making them harmless anyway; measuring evals
+from the database; and treating infeasible requests as "say no honestly".

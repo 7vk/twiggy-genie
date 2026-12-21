@@ -64,9 +64,10 @@ def _check_quantity(q: int, allow_zero: bool = False) -> None:
         raise E.TwiggyError(E.QUANTITY_INVALID, f"Quantity must be between {lo} and {mx}.")
 
 
-def assert_dish_allowed(s: Session, user: User, dish: Dish, extra_allergens: list[str] | None = None) -> None:
+def assert_dish_allowed(s: Session, user: User, dish: Dish, extra_allergens: list[str] | None = None,
+                        extra_diet: str | None = None) -> None:
     """The single gate every dish passes through before it can reach a cart."""
-    violations = dish_violations(user, dish, extra_allergens)
+    violations = dish_violations(user, dish, extra_allergens, extra_diet)
     if violations:
         v = violations[0]
         raise E.TwiggyError(
@@ -84,10 +85,10 @@ def assert_dish_allowed(s: Session, user: User, dish: Dish, extra_allergens: lis
 
 
 def add_to_cart(s: Session, user: User, dish_id: str, quantity: int = 1, replace_cart: bool = False,
-                extra_allergens: list[str] | None = None) -> CartOut:
+                extra_allergens: list[str] | None = None, extra_diet: str | None = None) -> CartOut:
     _check_quantity(quantity)
     dish = get_dish(s, dish_id)
-    assert_dish_allowed(s, user, dish, extra_allergens)
+    assert_dish_allowed(s, user, dish, extra_allergens, extra_diet)
     cart = _get_or_create_cart(s, user)
     if cart.items and cart.restaurant_id != dish.restaurant_id:
         if not replace_cart:

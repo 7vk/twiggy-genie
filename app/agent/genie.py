@@ -1,0 +1,474 @@
+"""Genie: Twiggy's own ordering agent. It is an MCP *client* of the Twiggy MCP server, using the same
+tools (and the same user token) that Claude Desktop or Cursor would.
+
+Division of labour
+  The model decides what to search for, which dish fits, and how to phrase things.
+  Code decides what is allowed:
+    * The model never gets place_order. Genie's code calls it, only when the user's latest message is
+      an explicit "yes" to a preview they were shown (policy.is_affirmative), with the confirmation id
+      Genie stored, never one the model typed.
+    * Above ₹2,000 the code asks a second, deterministic question before placing.
+    * Constraints the user stated ("no peanuts", "I'm vegetarian", "under 300", "in 30 minutes") are
+      parsed by code and merged into every search/add_to_cart call, so the model can't forget them.
+    * A preview whose total breaks the user's stated limit is not offered for confirmation.
+    * Vague requests trigger one clarifying question (tools disabled for that turn), never two in a row.
+    * cancel_order runs only when the user's own message asks to cancel.
+  The server then re-checks diet, allergens, open status and the confirmation id regardless.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
+from typing import Any
+
+import httpx2
+from mcp import Client
+from openai import AsyncOpenAI
+
+from app.agent import policy
+from app.agent.prompts import CLARIFY_NOTE, NO_MORE_CLARIFY_NOTE, SYSTEM_PROMPT, context_block
+from app.config import get_settings
+from app.db import session_scope
+from app.models import GenieSession, User
+from app.services import cart as cart_svc
+from app.services import orders as order_svc
+
+log = logging.getLogger("genie")
+
+MAX_TOOL_ROUNDS = 8
+HISTORY_MESSAGES = 40
+# Tools the model may call. place_order is deliberately absent: only Genie's confirmation step places orders.
+MODEL_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "view_cart", "clear_cart",
+               "preview_order", "track_order", "cancel_order", "get_order_history"}
+CART_TOOLS = {"add_to_cart", "update_cart_item", "view_cart", "clear_cart"}
+_CANCEL_INTENT = re.compile(r"\b(cancel|cancell?ation|nahi chahiye|don'?t want (it|the order)|stop the order)\b", re.I)
+
+
+class _Bearer(httpx2.Auth):
+    def __init__(self, token: str):
+        self.token = token
+
+    def auth_flow(self, request):
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        yield request
+
+
+def _event(kind: str, **data: Any) -> dict:
+    return {"event": kind, "data": data}
+
+
+def _parse_tool_result(res) -> tuple[bool, dict]:
+    """(ok, payload) from an MCP CallToolResult. Errors carry {error_code, message, hint}."""
+    text = res.content[0].text if res.content and getattr(res.content[0], "text", None) else ""
+    if res.is_error:
+        m = re.search(r"\{.*\}", text, re.S)
+        if m:
+            try:
+                return False, json.loads(m.group(0))
+            except json.JSONDecodeError:
+                pass
+        return False, {"error_code": "TOOL_ERROR", "message": text[:300]}
+    if res.structured_content:
+        sc = res.structured_content
+        return True, sc.get("result", sc) if isinstance(sc, dict) and set(sc) == {"result"} else sc
+    try:
+        return True, json.loads(text)
+    except json.JSONDecodeError:
+        return True, {"text": text}
+
+
+def _compact(name: str, ok: bool, data: dict) -> str:
+    """What the model sees: the useful fields only, to keep tokens (and cost) down."""
+    if not ok:
+        return json.dumps({"error": data}, ensure_ascii=False)
+    if name == "search_restaurants":
+        rs = [{
+            "restaurant_id": r["restaurant_id"], "name": r["name"], "cuisine": r["cuisine"], "rating": r["rating"],
+            "eta_min": r["eta_minutes"], "is_open": r["is_open"], "description": r["description"],
+            "dishes": [{"dish_id": d["dish_id"], "name": d["name"], "price": d["price"], "spice": d["spice_level"],
+                        "veg_type": d["veg_type"], "allergens": d["allergens"], "rating": d["rating"]}
+                       for d in r["matching_dishes"]],
+        } for r in data.get("restaurants", [])]
+        return json.dumps({"count": data.get("count"), "restaurants": rs, "note": data.get("note", "")}, ensure_ascii=False)
+    if name == "get_menu":
+        r = data["restaurant"]
+        return json.dumps({
+            "restaurant": {k: r[k] for k in ("restaurant_id", "name", "cuisine", "rating", "is_open", "eta_minutes", "description")},
+            "dishes": [{"dish_id": d["dish_id"], "name": d["name"], "price": d["price"], "spice": d["spice_level"],
+                        "veg_type": d["veg_type"], "allergens": d["allergens"], "ok_for_user": d["suitable_for_you"]}
+                       for d in data["dishes"]],
+            "note": data.get("note", ""),
+        }, ensure_ascii=False)
+    if name == "preview_order":
+        keep = ("confirmation_id", "restaurant_name", "items", "total", "eta_minutes", "delivery_address", "warnings",
+                "requires_high_value_confirmation")
+        d = {k: data[k] for k in keep if k in data}
+        d["items"] = [{"name": i["name"], "qty": i["quantity"], "line_total": i["line_total"]} for i in d.get("items", [])]
+        return json.dumps(d, ensure_ascii=False)
+    if name in CART_TOOLS:
+        return json.dumps({
+            "restaurant": data.get("restaurant_name"), "total": data.get("total"), "eta_minutes": data.get("eta_minutes"),
+            "items": [{"dish_id": i["dish_id"], "name": i["name"], "qty": i["quantity"], "price": i["price"],
+                       "spice": i["spice_level"]} for i in data.get("items", [])],
+            "warnings": data.get("warnings", []), "message": data.get("message", ""),
+        }, ensure_ascii=False)
+    return json.dumps(data, ensure_ascii=False)[:4000]
+
+
+def summarize(name: str, ok: bool, data: dict) -> str:
+    """One line for the UI's tool-call trace."""
+    if not ok:
+        code = data.get("error_code", "ERROR")
+        guard = code in {"ALLERGEN_CONFLICT", "DIET_CONFLICT", "BLOCKED_BY_GENIE", "HIGH_VALUE_CONFIRMATION_REQUIRED",
+                         "RESTAURANT_CLOSED", "CONFIRMATION_INVALID", "CONFIRMATION_REQUIRED"}
+        return f"{'🛡 Guardrail: ' if guard else ''}{code}: {data.get('message', '')}"
+    if name == "search_restaurants":
+        n = data.get("count", 0)
+        return f"Found {n} restaurant{'s' if n != 1 else ''}" + (f" · {data['note']}" if data.get("note") else "")
+    if name == "get_menu":
+        return f"Menu of {data['restaurant']['name']}: {len(data['dishes'])} dishes, {data['suitable_count']} suitable"
+    if name in CART_TOOLS:
+        return f"{data.get('message') or 'Cart'} · {data.get('item_count', 0)} item(s), ₹{data.get('total', 0)}"
+    if name == "preview_order":
+        return f"Preview ₹{data['total']} · ETA {data['eta_minutes']} min · awaiting your confirmation"
+    if name == "place_order":
+        return f"Order {data['order_id']} placed · ₹{data['total']}"
+    if name in ("track_order", "cancel_order"):
+        return f"{data['order_id']}: {data['status']}"
+    if name == "get_order_history":
+        return f"{len(data.get('orders', []))} past order(s)"
+    return "done"
+
+
+class Genie:
+    def __init__(self, mcp_url: str | None = None, model: str | None = None, client: AsyncOpenAI | None = None):
+        s = get_settings()
+        self.mcp_url = mcp_url or s.internal_mcp_url
+        self.model = model or s.llm_model
+        self.fallback_model = s.llm_fallback_model
+        self.llm = client or AsyncOpenAI(base_url=s.llm_base_url, api_key=s.openrouter_api_key or "missing",
+                                         default_headers={"X-Title": "Twiggy Genie"})
+
+    # ---------- session persistence ----------
+
+    @staticmethod
+    def _load(user_id: int) -> tuple[list, dict, dict, dict | None, str]:
+        with session_scope() as s:
+            user = s.get(User, user_id)
+            sess = s.get(GenieSession, user_id)
+            messages = list(sess.messages) if sess else []
+            state = dict(sess.state) if sess else {}
+            profile = {"name": user.name, "city": user.city, "address": user.address or f"{user.city} (city centre)",
+                       "diet": user.diet, "allergens": list(user.allergens or []), "default_budget": user.default_budget}
+            usual = order_svc.order_history(s, user, 1).usual
+            cart = cart_svc.view_cart(s, user)
+            cart_summary = ("empty" if not cart.items else
+                            f"{cart.restaurant_name}: " + ", ".join(f"{i.quantity}× {i.name} ({i.dish_id})" for i in cart.items)
+                            + f" — ₹{cart.total}")
+        return messages, state, profile, usual, cart_summary
+
+    @staticmethod
+    def _save(user_id: int, messages: list, state: dict) -> None:
+        # Trim at a user-message boundary so tool calls and their results stay paired.
+        if len(messages) > HISTORY_MESSAGES:
+            cut = len(messages) - HISTORY_MESSAGES
+            while cut < len(messages) and messages[cut].get("role") != "user":
+                cut += 1
+            messages = messages[cut:]
+        display = state.get("display", [])[-60:]
+        state = {**state, "display": display}
+        with session_scope() as s:
+            sess = s.get(GenieSession, user_id)
+            if sess is None:
+                s.add(GenieSession(user_id=user_id, messages=messages, state=state))
+            else:
+                sess.messages = messages
+                sess.state = state
+
+    @staticmethod
+    def reset(user_id: int) -> None:
+        with session_scope() as s:
+            sess = s.get(GenieSession, user_id)
+            if sess:
+                s.delete(sess)
+
+    @staticmethod
+    def history(user_id: int) -> list[dict]:
+        with session_scope() as s:
+            sess = s.get(GenieSession, user_id)
+            return list((sess.state or {}).get("display", [])) if sess else []
+
+    # ---------- the turn ----------
+
+    async def run_turn(self, user_id: int, token: str, message: str) -> AsyncIterator[dict]:
+        t0 = time.perf_counter()
+        message = (message or "").strip()[:2000]
+        messages, state, profile, usual, cart_summary = self._load(user_id)
+        stats = {"tool_calls": 0, "cost_usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0, "llm_calls": 0}
+        display_tools: list[dict] = []
+        reply_parts: list[str] = []
+
+        # Constraints the user states accumulate for the conversation; budget/ETA are per request.
+        cons = state.get("constraints", {})
+        new_allergens = policy.stated_allergens(message)
+        if new_allergens:
+            cons["allergens"] = sorted(set(cons.get("allergens", [])) | set(new_allergens))
+        if d := policy.stated_diet(message):
+            cons["diet"] = d
+        if (mt := policy.stated_max_total(message)) is not None:
+            cons["max_total"] = mt
+        if (me := policy.stated_max_eta(message)) is not None:
+            cons["max_eta_minutes"] = me
+        state["constraints"] = cons
+        pending = state.get("pending")
+
+        async with AsyncExitStack() as stack:
+            client = await stack.enter_async_context(Client(self.mcp_url, auth=_Bearer(token)))
+
+            async def call(name: str, args: dict) -> tuple[bool, dict]:
+                call_id = f"call_{stats['tool_calls']}_{int(time.time() * 1000) % 100000}"
+                stats["tool_calls"] += 1
+                yield_events.append(_event("tool_call", id=call_id, name=name, arguments=args))
+                t = time.perf_counter()
+                try:
+                    res = await client.call_tool(name, args)
+                    ok, data = _parse_tool_result(res)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("tool %s failed", name)
+                    ok, data = False, {"error_code": "TOOL_UNAVAILABLE", "message": str(e)[:200]}
+                ms = int((time.perf_counter() - t) * 1000)
+                yield_events.append(_event("tool_result", id=call_id, name=name, ok=ok, summary=summarize(name, ok, data),
+                                           duration_ms=ms, result=data if ok else None, error=None if ok else data))
+                display_tools.append({"name": name, "arguments": args, "ok": ok, "summary": summarize(name, ok, data)})
+                if ok and name in CART_TOOLS:
+                    yield_events.append(_event("cart", **data))
+                return ok, data
+
+            yield_events: list[dict] = []
+
+            # ---- 1. Deterministic confirmation step (no model involved) ----
+            if pending and policy.is_affirmative(message):
+                if pending.get("requires_high_value") and not pending.get("high_value_asked"):
+                    pending["high_value_asked"] = True
+                    state["pending"] = pending
+                    text = (f"Just to double-check: this order is **₹{pending['total']}**, which is above ₹2,000. "
+                            f"Reply **yes** again to confirm ₹{pending['total']}, or tell me what to change.")
+                    reply_parts.append(text)
+                    yield _event("token", text=text)
+                else:
+                    ok, data = await call("place_order", {"confirmation_id": pending["confirmation_id"],
+                                                          "acknowledge_high_value": bool(pending.get("requires_high_value"))})
+                    for ev in yield_events:
+                        yield ev
+                    yield_events.clear()
+                    state.pop("pending", None)
+                    if ok:
+                        state["constraints"] = {k: v for k, v in cons.items() if k in ("allergens", "diet")}
+                        yield _event("order", **data)
+                        names = ", ".join(f"{i['quantity']}× {i['name']}" for i in data["items"])
+                        text = (f"✅ Order **{data['order_id']}** placed with **{data['restaurant_name']}**: {names}. "
+                                f"Total **₹{data['total']}**, arriving in about **{data['eta_minutes']} min** at "
+                                f"{data['delivery_address']}. I'll keep you posted on its status here.")
+                    elif data.get("error_code") in ("CONFIRMATION_EXPIRED", "CART_CHANGED"):
+                        ok2, prev = await call("preview_order", {})
+                        for ev in yield_events:
+                            yield ev
+                        yield_events.clear()
+                        if ok2:
+                            state["pending"] = self._pending_from(prev)
+                            yield _event("preview", **prev)
+                            text = ("That confirmation had " + ("expired" if data["error_code"] == "CONFIRMATION_EXPIRED"
+                                                                 else "gone stale because the cart changed")
+                                    + f". Here's a fresh summary: total **₹{prev['total']}**, ETA {prev['eta_minutes']} min. "
+                                    "Shall I place it?")
+                        else:
+                            text = f"I couldn't place the order: {prev.get('message', 'the cart is empty')}."
+                    else:
+                        text = f"I couldn't place the order: {data.get('message', 'unknown error')}. {data.get('hint', '')}".strip()
+                    reply_parts.append(text)
+                    yield _event("token", text=text)
+                messages += [{"role": "user", "content": message}, {"role": "assistant", "content": "".join(reply_parts)}]
+                yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
+                return
+
+            if pending and policy.is_negative(message):
+                state.pop("pending", None)
+                text = "No problem, I haven't placed anything. Your cart is still there if you want to change something."
+                reply_parts.append(text)
+                yield _event("token", text=text)
+                messages += [{"role": "user", "content": message}, {"role": "assistant", "content": text}]
+                yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
+                return
+
+            # ---- 2. Ask-vs-act decision ----
+            no_history = not any(m.get("role") == "user" for m in messages[-6:])
+            cart_empty = cart_summary == "empty"
+            vague = policy.is_vague(message) or (policy.is_relative_edit(message) and cart_empty and no_history)
+            note = None
+            tools_enabled = True
+            if vague and not state.get("clarified_last"):
+                note, tools_enabled = CLARIFY_NOTE, False
+                state["clarified_last"] = True
+            elif vague:
+                note = NO_MORE_CLARIFY_NOTE
+                state["clarified_last"] = False
+            else:
+                state["clarified_last"] = False
+
+            # ---- 3. Model loop over MCP tools ----
+            tool_list = (await client.list_tools()).tools
+            tools = [{"type": "function", "function": {"name": t.name, "description": t.description or "",
+                                                         "parameters": t.input_schema}}
+                     for t in tool_list if t.name in MODEL_TOOLS]
+            sys_msgs = [{"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": context_block(profile, usual, cons, cart_summary)}]
+            turn_msgs: list[dict] = [{"role": "user", "content": message}]
+            if note:
+                turn_msgs.append({"role": "system", "content": note})
+
+            for _round in range(MAX_TOOL_ROUNDS):
+                text_buf: list[str] = []
+                tool_calls: dict[int, dict] = {}
+                kwargs: dict[str, Any] = {}
+                if tools_enabled:
+                    kwargs["tools"] = tools
+                try:
+                    stream = await self._create(sys_msgs + messages + turn_msgs, kwargs)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("LLM call failed")
+                    yield _event("error", message=f"The AI model is unavailable right now ({type(e).__name__}). Please try again.")
+                    break
+                async for chunk in stream:
+                    usage = getattr(chunk, "usage", None)
+                    if usage:
+                        stats["prompt_tokens"] += usage.prompt_tokens or 0
+                        stats["completion_tokens"] += usage.completion_tokens or 0
+                        extra = getattr(usage, "model_extra", None) or {}
+                        stats["cost_usd"] += float(extra.get("cost") or 0)
+                    if not chunk.choices:
+                        continue
+                    delta = chunk.choices[0].delta
+                    if delta.content:
+                        text_buf.append(delta.content)
+                        yield _event("token", text=delta.content)
+                    for tc in delta.tool_calls or []:
+                        slot = tool_calls.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+                        if tc.id:
+                            slot["id"] = tc.id
+                        if tc.function and tc.function.name:
+                            slot["name"] += tc.function.name
+                        if tc.function and tc.function.arguments:
+                            slot["arguments"] += tc.function.arguments
+                stats["llm_calls"] += 1
+                text = "".join(text_buf)
+                if text:
+                    reply_parts.append(text)
+                if not tool_calls:
+                    turn_msgs.append({"role": "assistant", "content": text})
+                    break
+                calls = [tool_calls[i] for i in sorted(tool_calls)]
+                turn_msgs.append({"role": "assistant", "content": text or None, "tool_calls": [
+                    {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
+                    for c in calls]})
+                for c in calls:
+                    try:
+                        args = json.loads(c["arguments"] or "{}")
+                        if not isinstance(args, dict):
+                            args = {}
+                    except json.JSONDecodeError:
+                        args = {}
+                    content = await self._guarded_call(c["name"], args, message, cons, state, call, yield_events.append)
+                    for ev in yield_events:
+                        yield ev
+                    yield_events.clear()
+                    turn_msgs.append({"role": "tool", "tool_call_id": c["id"], "content": content})
+            else:
+                text = "I've hit my step limit for this request. Could you tell me a bit more specifically what you'd like?"
+                reply_parts.append(text)
+                yield _event("token", text=text)
+                turn_msgs.append({"role": "assistant", "content": text})
+
+            # Persist (tool results trimmed so history stays small)
+            for m in turn_msgs:
+                if m["role"] == "system":
+                    continue
+                if m["role"] == "tool" and len(m["content"]) > 1500:
+                    m = {**m, "content": m["content"][:1500] + "…(truncated)"}
+                messages.append(m)
+            yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
+
+    async def _create(self, msgs: list[dict], kwargs: dict):
+        extra = {"usage": {"include": True}}
+        for model in (self.model, self.fallback_model):
+            try:
+                return await self.llm.chat.completions.create(
+                    model=model, messages=msgs, stream=True, temperature=0.2, max_tokens=900,
+                    stream_options={"include_usage": True}, extra_body=extra, **kwargs)
+            except Exception:  # noqa: BLE001
+                if model == self.fallback_model:
+                    raise
+                log.warning("primary model failed, trying fallback", exc_info=True)
+        raise RuntimeError("unreachable")
+
+    @staticmethod
+    def _pending_from(prev: dict) -> dict:
+        return {"confirmation_id": prev["confirmation_id"], "total": prev["total"],
+                "requires_high_value": bool(prev.get("requires_high_value_confirmation")), "high_value_asked": False,
+                "expires_at": prev.get("expires_at")}
+
+    async def _guarded_call(self, name: str, args: dict, message: str, cons: dict, state: dict, call, emit) -> str:
+        """Apply Genie's code-level policy to one model-requested tool call; returns the tool message content."""
+        if name not in MODEL_TOOLS:
+            err = {"error_code": "BLOCKED_BY_GENIE",
+                   "message": f"{name} is not available to the assistant. Orders are placed by Genie's confirmation "
+                              "step after the user says yes to a preview. Call preview_order and ask the user."}
+            return _compact(name, False, err)
+        if name == "cancel_order" and not _CANCEL_INTENT.search(message):
+            return _compact(name, False, {"error_code": "BLOCKED_BY_GENIE",
+                                          "message": "Only cancel an order when the user explicitly asks to cancel it."})
+        # Merge stated constraints into the call, so the model can't forget them.
+        if name == "search_restaurants":
+            if cons.get("allergens"):
+                args["exclude_allergens"] = sorted(set(args.get("exclude_allergens") or []) | set(cons["allergens"]))
+            if cons.get("diet"):
+                args["diet"] = cons["diet"]
+            if cons.get("max_total") and not args.get("max_price"):
+                args["max_price"] = cons["max_total"]
+            if cons.get("max_eta_minutes") and not args.get("max_eta_minutes"):
+                args["max_eta_minutes"] = cons["max_eta_minutes"]
+        if name == "add_to_cart":
+            if cons.get("allergens"):
+                args["exclude_allergens"] = sorted(set(args.get("exclude_allergens") or []) | set(cons["allergens"]))
+            if cons.get("diet"):
+                args["diet"] = cons["diet"]
+        ok, data = await call(name, args)
+        if ok and name == "preview_order":
+            limit = cons.get("max_total")
+            if limit and data["total"] > limit:
+                state.pop("pending", None)
+                return json.dumps({"error": {
+                    "error_code": "OVER_STATED_LIMIT",
+                    "message": f"The cart total ₹{data['total']} is above the user's stated limit of ₹{limit}. "
+                               "This preview was NOT offered for confirmation. Reduce the quantity or pick cheaper "
+                               "dishes (update_cart_item / add_to_cart), then call preview_order again; or ask the "
+                               "user if they want to raise the limit."}})
+            state["pending"] = self._pending_from(data)
+            emit(_event("preview", **data))
+            return _compact(name, ok, data)
+        return _compact(name, ok, data)
+
+    def _finish(self, user_id, messages, state, message, reply_parts, display_tools, stats, t0) -> dict:
+        display = state.get("display", [])
+        display.append({"role": "user", "content": message})
+        display.append({"role": "assistant", "content": "".join(reply_parts), "tools": display_tools})
+        state["display"] = display
+        self._save(user_id, messages, state)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        return _event("done", tool_calls=stats["tool_calls"], llm_calls=stats["llm_calls"], latency_ms=latency_ms,
+                      cost_usd=round(stats["cost_usd"], 6), prompt_tokens=stats["prompt_tokens"],
+                      completion_tokens=stats["completion_tokens"], pending_confirmation=bool(state.get("pending")))

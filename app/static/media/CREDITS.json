@@ -201,5 +201,47 @@
   "page": "https://commons.wikimedia.org/wiki/File:Paneer_butter_masala_2.jpg",
   "license": "CC BY-SA 4.0",
   "artist": "Gannu03"
+ },
+ "dishes/paneer-tikka-salad.jpg": {
+  "name": "Paneer Tikka Salad",
+  "title": "File:Panir Tikka Indian cheese grilled.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Panir_Tikka_Indian_cheese_grilled.jpg",
+  "license": "CC BY 2.0 de",
+  "artist": "Sonja Pauen -Stanhopea"
+ },
+ "dishes/pani-puri.jpg": {
+  "name": "Pani Puri",
+  "title": "File:Crispy Pani Puri.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Crispy_Pani_Puri.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Teena Sometimes"
+ },
+ "dishes/pav-bhaji.jpg": {
+  "name": "Pav Bhaji",
+  "title": "File:Pav bhaji SWW.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Pav_bhaji_SWW.jpg",
+  "license": "CC BY-SA 3.0",
+  "artist": "Solowomanwalks"
+ },
+ "dishes/peanut-chikki.jpg": {
+  "name": "Peanut Chikki",
+  "title": "File:Peanut Chikki With Caramel.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Peanut_Chikki_With_Caramel.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Prakrutim"
+ },
+ "dishes/prawn-curry.jpg": {
+  "name": "Prawn Curry",
+  "title": "File:King prawn curry - Sunoso.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:King_prawn_curry_-_Sunoso.jpg",
+  "license": "CC0",
+  "artist": "Andy Li"
+ },
+ "dishes/quinoa-salad.jpg": {
+  "name": "Quinoa Salad",
+  "title": "File:Healthy quinoa salad with dried fruit.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Healthy_quinoa_salad_with_dried_fruit.jpg",
+  "license": "CC BY 4.0",
+  "artist": "TorbeyCharbel"
  }
 }

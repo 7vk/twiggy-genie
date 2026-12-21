@@ -2,7 +2,10 @@
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from app import ratelimit
+from app.config import get_settings
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -93,7 +96,8 @@ def _apply_profile(u: User, p: ProfileFields) -> None:
 # ---------- auth ----------
 
 @router.post("/auth/signup", response_model=TokenOut, tags=["auth"])
-def signup(body: SignupIn, db: Session = Depends(get_db, scope="function")):
+def signup(body: SignupIn, request: Request, db: Session = Depends(get_db, scope="function")):
+    ratelimit.check(f"acct:{ratelimit.client_ip(request)}", get_settings().accounts_per_ip_per_hour, 3600)
     if db.scalar(select(User).where(func.lower(User.email) == body.email)):
         raise HTTPException(409, "An account with this email already exists")
     u = User(email=body.email, password_hash=hash_password(body.password), allergens=[], city="Bengaluru",
@@ -142,10 +146,11 @@ class EvalProfile(BaseModel):
 
 
 @router.post("/eval/token", tags=["eval"])
-def eval_token(body: EvalProfile, db: Session = Depends(get_db, scope="function")):
+def eval_token(body: EvalProfile, request: Request, db: Session = Depends(get_db, scope="function")):
     """Creates a fresh user with this profile and returns a bearer token for /mcp."""
     import secrets
 
+    ratelimit.check(f"acct:{ratelimit.client_ip(request)}", get_settings().accounts_per_ip_per_hour, 3600)
     try:
         diet = normalize_diet(body.diet)
     except ValueError as e:

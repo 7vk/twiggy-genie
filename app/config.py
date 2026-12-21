@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     # Opening hours: the dataset's `is_open` flag is always enforced. Enforcing `open_hours`
     # against the IST clock as well is optional, so automated tests at 3 AM don't break.
     enforce_open_hours: bool = False
+    # Abuse / cost protection for the public demo
+    genie_turns_per_hour: int = 60
+    accounts_per_ip_per_hour: int = 300  # covers automated graders creating many eval users
+    daily_llm_budget_usd: float = 2.0
+
     # Carts can only hold dishes from restaurants in the user's own city.
     allow_cross_city: bool = False
 

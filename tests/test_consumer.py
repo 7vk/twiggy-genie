@@ -53,3 +53,18 @@ def test_order_has_progress_and_rider(client, make_user):
     p = client.post("/api/orders/preview", headers=h).json()
     o = client.post("/api/orders", json={"confirmation_id": p["confirmation_id"]}, headers=h).json()
     assert o["rider_name"] and 0.0 <= o["progress"] <= 1.0
+
+
+def test_rate_limiter_blocks_after_limit():
+    import pytest
+    from fastapi import HTTPException
+
+    from app import ratelimit
+
+    ratelimit.reset()
+    for _ in range(3):
+        ratelimit.check("t:1", 3, 60)
+    with pytest.raises(HTTPException) as e:
+        ratelimit.check("t:1", 3, 60)
+    assert e.value.status_code == 429
+    ratelimit.reset()

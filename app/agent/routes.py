@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent.genie import Genie
+from app import ratelimit
 from app.auth import current_user, user_from_token
+from app.config import get_settings
 from app.db import session_scope
 from app.models import Order, User
 from app.services import orders as order_svc
@@ -37,15 +39,23 @@ class ChatIn(BaseModel):
 async def chat(body: ChatIn, creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
                user: User = Depends(current_user)):
     token = creds.credentials  # current_user already verified it; Genie reuses it as its MCP bearer token
+    ratelimit.check(f"genie:{user.id}", get_settings().genie_turns_per_hour, 3600)
     lock = _user_locks.setdefault(user.id, asyncio.Lock())
 
     async def events():
         if lock.locked():
             yield {"event": "error", "data": json.dumps({"message": "Genie is still answering your previous message."})}
             return
+        if not ratelimit.llm_budget_left():
+            yield {"event": "error", "data": json.dumps({"message": "Genie has reached today's usage limit for this demo. "
+                                                                    "You can still browse and order from the menu."})}
+            yield {"event": "done", "data": json.dumps({"tool_calls": 0, "latency_ms": 0})}
+            return
         async with lock:
             try:
                 async for ev in genie().run_turn(user.id, token, body.message):
+                    if ev["event"] == "done":
+                        ratelimit.record_llm_spend(float(ev["data"].get("cost_usd") or 0))
                     yield {"event": ev["event"], "data": json.dumps(ev["data"], ensure_ascii=False, default=str)}
             except Exception as e:  # noqa: BLE001
                 log.exception("genie turn failed")

@@ -23,7 +23,9 @@ from app.services import errors as E
 from app.services.cart import assert_dish_allowed, price_cart
 from app.services.catalog import haversine_km, travel_minutes, user_location
 from app.services.guardrails import order_warnings
+from app.services.media import dish_image
 
+RIDERS = ["Ravi", "Imran", "Suresh", "Arjun", "Faizal", "Manoj", "Kiran", "Deepak", "Salim", "Vikram"]
 STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
 CANCELLABLE = {"PLACED", "ACCEPTED"}
 
@@ -209,11 +211,23 @@ def order_out(s: Session, order: Order) -> OrderOut:
     if order.status != status:
         order.status = status  # persist for reporting; the clock stays the source of truth
     restaurant = order.restaurant or s.get(Restaurant, order.restaurant_id)
+    offsets = dict(_stage_offsets(order))
+    elapsed = (utcnow() - _as_utc(order.placed_at)).total_seconds() / 60
+    if status == "DELIVERED":
+        progress = 1.0
+    elif status == "OUT_FOR_DELIVERY":
+        span = max(0.01, offsets["DELIVERED"] - offsets["OUT_FOR_DELIVERY"])
+        progress = min(0.99, max(0.0, (elapsed - offsets["OUT_FOR_DELIVERY"]) / span))
+    else:
+        progress = 0.0
+    items = [CartLine(**{**i, "image": i.get("image") or dish_image(i["name"])}) for i in order.items]
     return OrderOut(
         order_id=order.id, status=status, restaurant_id=order.restaurant_id,
         restaurant_name=restaurant.name if restaurant else order.restaurant_id,
-        items=[CartLine(**i) for i in order.items], total=order.total, delivery_address=order.delivery_address,
+        items=items, total=order.total, delivery_address=order.delivery_address,
         placed_at=_as_utc(order.placed_at).isoformat(), eta_minutes=order.eta_minutes, minutes_remaining=remaining,
+        progress=round(progress, 3), rider_name=RIDERS[int(hashlib.md5(order.id.encode()).hexdigest(), 16) % len(RIDERS)],
+        restaurant_image=items[0].image if items else "",
         timeline=timeline, can_cancel=status in CANCELLABLE,
     )
 

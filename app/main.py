@@ -63,6 +63,11 @@ try:  # Genie routes are optional at import time so the API still runs while the
 except ImportError as e:  # pragma: no cover
     logging.getLogger(__name__).warning("Genie routes not loaded: %s", e)
 
+# Food photos (Wikimedia Commons, see MEDIA_CREDITS.md)
+MEDIA = Path(__file__).resolve().parent / "static" / "media"
+MEDIA.mkdir(parents=True, exist_ok=True)
+app.mount("/media", StaticFiles(directory=MEDIA), name="media")
+
 # Web app (built React files)
 DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if (DIST / "assets").exists():

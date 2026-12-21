@@ -145,6 +145,65 @@ def summarize(name: str, ok: bool, data: dict) -> str:
     return "done"
 
 
+def step_label(name: str, args: dict, cons: dict) -> str:
+    """What the user sees while a tool runs: plain language, no tool names."""
+    if name == "search_restaurants":
+        bits = []
+        if (args.get("min_spice") or 0) >= 4:
+            bits.append("spicy")
+        if (args.get("max_spice") or 9) <= 2:
+            bits.append("mild")
+        if args.get("veg_only") or cons.get("diet") in ("veg", "jain"):
+            bits.append("veg")
+        what = args.get("query") or args.get("cuisine") or "dishes"
+        bits.append(str(what))
+        tail = ""
+        if args.get("max_price"):
+            tail += f" under ₹{args['max_price']}"
+        if args.get("max_eta_minutes"):
+            tail += f" that arrive in {args['max_eta_minutes']} min"
+        return f"Finding {' '.join(bits)}{tail} near you…"
+    return {
+        "get_menu": "Checking the menu…", "add_to_cart": "Adding it to your cart…",
+        "update_cart_item": "Updating your cart…", "view_cart": "Looking at your cart…", "clear_cart": "Clearing your cart…",
+        "preview_order": "Preparing your bill…", "place_order": "Placing your order…",
+        "track_order": "Checking on your order…", "cancel_order": "Cancelling your order…",
+        "get_order_history": "Looking at your past orders…",
+    }.get(name, "Working on it…")
+
+
+def step_done_label(name: str, ok: bool, data: dict, args: dict) -> tuple[str, str]:
+    if not ok:
+        code = data.get("error_code", "")
+        if code == "ALLERGEN_CONFLICT":
+            return "Skipped a dish that contains your allergen", "blocked"
+        if code == "DIET_CONFLICT":
+            return "Skipped a dish that doesn't match your diet", "blocked"
+        if code == "RESTAURANT_CLOSED":
+            return "That restaurant is closed right now", "blocked"
+        if code in ("BLOCKED_BY_GENIE", "OVER_STATED_LIMIT", "HIGH_VALUE_CONFIRMATION_REQUIRED"):
+            return "Held back for your confirmation", "blocked"
+        return "Couldn't do that, trying another way", "blocked"
+    if name == "search_restaurants":
+        n = data.get("count", 0)
+        return (f"Found {n} place{'s' if n != 1 else ''} for you" if n else "Nothing matched, adjusting"), "done"
+    if name == "get_menu":
+        return f"Checked {data['restaurant']['name']}'s menu", "done"
+    if name in ("add_to_cart", "update_cart_item", "clear_cart"):
+        return (data.get("message") or "Cart updated").rstrip("."), "done"
+    if name == "view_cart":
+        return f"Your cart: {data.get('item_count', 0)} item(s), ₹{data.get('total', 0)}", "done"
+    if name == "preview_order":
+        return f"Bill ready: ₹{data['total']}", "done"
+    if name == "place_order":
+        return "Order placed", "done"
+    if name in ("track_order", "cancel_order"):
+        return data.get("message") or data["status"], "done"
+    if name == "get_order_history":
+        return "Checked your past orders", "done"
+    return "Done", "done"
+
+
 def _model_schema(name: str, schema: dict) -> dict:
     """The tool schema the model sees: same as MCP, minus parameters only Genie's code may set."""
     schema = json.loads(json.dumps(schema))
@@ -244,6 +303,7 @@ class Genie:
                 call_id = f"call_{stats['tool_calls']}_{int(time.time() * 1000) % 100000}"
                 stats["tool_calls"] += 1
                 yield_events.append(_event("tool_call", id=call_id, name=name, arguments=args))
+                yield_events.append(_event("step", id=call_id, label=step_label(name, args, cons), status="running"))
                 t = time.perf_counter()
                 try:
                     res = await client.call_tool(name, args)
@@ -255,11 +315,20 @@ class Genie:
                 yield_events.append(_event("tool_result", id=call_id, name=name, ok=ok, summary=summarize(name, ok, data),
                                            duration_ms=ms, result=data if ok else None, error=None if ok else data))
                 display_tools.append({"name": name, "arguments": args, "ok": ok, "summary": summarize(name, ok, data)})
+                done_label, status = step_done_label(name, ok, data, args)
+                yield_events.append(_event("step", id=call_id, label=done_label, status=status))
+                if ok and name == "search_restaurants" and data.get("restaurants"):
+                    turn_ctx["last_search"] = data
+                if ok and name == "preview_order":
+                    turn_ctx["preview"] = True
+                if ok and name == "place_order":
+                    turn_ctx["order"] = True
                 if ok and name in CART_TOOLS:
                     yield_events.append(_event("cart", **data))
                 return ok, data
 
             yield_events: list[dict] = []
+            turn_ctx: dict = {"last_search": None, "preview": False, "order": False, "clarify": False}
 
             # ---- 1. Deterministic confirmation step (no model involved) ----
             if pending and policy.is_affirmative(message):
@@ -303,6 +372,8 @@ class Genie:
                     reply_parts.append(text)
                     yield _event("token", text=text)
                 messages += [{"role": "user", "content": message}, {"role": "assistant", "content": "".join(reply_parts)}]
+                for ev in self._closing(user_id, turn_ctx, state, usual, profile):
+                    yield ev
                 yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
                 return
 
@@ -312,6 +383,8 @@ class Genie:
                 reply_parts.append(text)
                 yield _event("token", text=text)
                 messages += [{"role": "user", "content": message}, {"role": "assistant", "content": text}]
+                for ev in self._closing(user_id, turn_ctx, state, usual, profile):
+                    yield ev
                 yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
                 return
 
@@ -323,6 +396,7 @@ class Genie:
             tools_enabled = True
             if vague and not state.get("clarified_last"):
                 note, tools_enabled = CLARIFY_NOTE, False
+                turn_ctx["clarify"] = True
                 state["clarified_last"] = True
             elif vague:
                 note = NO_MORE_CLARIFY_NOTE
@@ -410,6 +484,8 @@ class Genie:
                 if m["role"] == "tool" and len(m["content"]) > 1500:
                     m = {**m, "content": m["content"][:1500] + "…(truncated)"}
                 messages.append(m)
+            for ev in self._closing(user_id, turn_ctx, state, usual, profile):
+                yield ev
             yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
 
     async def _create(self, msgs: list[dict], kwargs: dict):
@@ -473,6 +549,47 @@ class Genie:
             emit(_event("preview", **data))
             return _compact(name, ok, data)
         return _compact(name, ok, data)
+
+    @staticmethod
+    def _closing(user_id: int, tc: dict, state: dict, usual: dict | None, profile: dict) -> list[dict]:
+        """Rich results + quick replies for the UI, decided by code from what happened this turn."""
+        from app.models import Dish, Restaurant
+        from app.services.menu import dish_card, restaurant_card
+
+        events: list[dict] = []
+        search = tc.get("last_search")
+        if search and not tc["preview"] and not tc["order"]:
+            ids = [d["dish_id"] for r in search["restaurants"][:4] for d in r["matching_dishes"][:2]]
+            with session_scope() as s:
+                user = s.get(User, user_id)
+                out = []
+                for r in search["restaurants"][:4]:
+                    rest = s.get(Restaurant, r["restaurant_id"])
+                    if not rest:
+                        continue
+                    cards = [dish_card(user, d, rest) | {"eta_minutes": r["eta_minutes"]}
+                             for d in (s.get(Dish, x["dish_id"]) for x in r["matching_dishes"][:2] if x["dish_id"] in ids) if d]
+                    rc = restaurant_card(user, rest)
+                    out.append({"restaurant_id": rest.id, "name": rest.name, "rating": rest.rating,
+                                "eta_minutes": r["eta_minutes"], "image": rc["image"], "dishes": cards})
+            if out:
+                events.append(_event("results", restaurants=out))
+        if tc["order"]:
+            chips = ["Track my order", "Order something else"]
+        elif state.get("pending"):
+            chips = ["Yes, place it", "Make it 2", "Something cheaper", "Change something"]
+        elif tc["clarify"]:
+            diet = profile.get("diet")
+            chips = (["Order my usual"] if usual else []) + (
+                ["South Indian", "North Indian curry", "Chinese", "Something sweet"] if diet in ("veg", "jain")
+                else ["Biryani", "North Indian curry", "Chinese", "Something sweet"])
+        elif search:
+            chips = ["Add the top pick", "Show cheaper options", "Something less spicy"]
+        else:
+            chips = []
+        if chips:
+            events.append(_event("suggestions", chips=chips[:4]))
+        return events
 
     def _finish(self, user_id, messages, state, message, reply_parts, display_tools, stats, t0) -> dict:
         display = state.get("display", [])

@@ -131,6 +131,10 @@ def search_restaurants(
     loc = user_location(user)
     rows = s.scalars(select(Restaurant).where(Restaurant.city == city).options(selectinload(Restaurant.dishes))).all()
 
+    if query:
+        from app.services.media import correct_query
+
+        query = correct_query(query)[0] or query
     q_tokens = _tokens(query)
     q_phrase = (query or "").strip().lower()
     want_cuisine = None

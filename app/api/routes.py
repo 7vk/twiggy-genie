@@ -13,6 +13,7 @@ from app.models import User
 from app.schemas import CartOut, MenuResult, OrderHistoryOut, OrderOut, PreviewOut, ProfileOut, SearchResult
 from app.services import cart as cart_svc
 from app.services import catalog, orders
+from app.services import menu as menu_svc
 from app.services.catalog import CITY_CENTRES, normalize_city
 from app.services.guardrails import normalize_allergens, normalize_diet
 
@@ -176,6 +177,34 @@ def search(
 ):
     return catalog.search_restaurants(db, user, q, cuisine, veg_only, max_price, min_rating, max_eta_minutes,
                                       min_spice, max_spice, exclude_allergens, None, include_closed, sort_by, limit)
+
+
+# ---------- consumer app (home, browse, restaurant page, search) ----------
+
+@router.get("/home", tags=["consumer"])
+def home_feed(user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
+    usual = orders.order_history(db, user, 1).usual
+    return menu_svc.home(db, user, usual)
+
+
+@router.get("/restaurants/browse", tags=["consumer"])
+def browse_restaurants(
+    cuisine: str | None = None, veg: bool = False, sort: str = "relevance", min_rating: float | None = None,
+    max_eta: int | None = None, max_cost_for_two: int | None = None, q: str | None = None,
+    user: User = Depends(current_user), db: Session = Depends(get_db, scope="function"),
+):
+    return menu_svc.browse(db, user, cuisine, veg, sort, min_rating, max_eta, max_cost_for_two, q)
+
+
+@router.get("/search", tags=["consumer"])
+def search_everything(q: str = Query("", max_length=100), user: User = Depends(current_user),
+                      db: Session = Depends(get_db, scope="function")):
+    return menu_svc.search_all(db, user, q)
+
+
+@router.get("/restaurants/{restaurant_id}", tags=["consumer"])
+def restaurant_page(restaurant_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
+    return menu_svc.restaurant_page(db, user, restaurant_id)
 
 
 @router.get("/restaurants/{restaurant_id}/menu", response_model=MenuResult, tags=["catalogue"])

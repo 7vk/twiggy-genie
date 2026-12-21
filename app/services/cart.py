@@ -8,6 +8,7 @@ from app.schemas import CartLine, CartOut
 from app.services import errors as E
 from app.services.catalog import eta_minutes, get_dish, haversine_km, is_open_now, normalize_city, user_location
 from app.services.guardrails import dish_violations, order_warnings
+from app.services.media import dish_image
 
 
 def _get_or_create_cart(s: Session, user: User) -> Cart:
@@ -31,7 +32,7 @@ def price_cart(s: Session, user: User, cart: Cart) -> CartOut:
         d = it.dish
         lines.append(CartLine(
             dish_id=d.id, name=d.name, price=d.price, quantity=it.quantity, line_total=d.price * it.quantity,
-            veg_type=d.veg_type, allergens=list(d.allergens), spice_level=d.spice_level,
+            veg_type=d.veg_type, allergens=list(d.allergens), spice_level=d.spice_level, image=dish_image(d.name),
         ))
     subtotal = sum(l.line_total for l in lines)
     # Prices are tax-inclusive and delivery is free, so "under ₹300" means the total really is under ₹300.
@@ -48,6 +49,7 @@ def price_cart(s: Session, user: User, cart: Cart) -> CartOut:
     return CartOut(
         restaurant_id=restaurant.id if restaurant and lines else None,
         restaurant_name=restaurant.name if restaurant and lines else None,
+        restaurant_image=(dish_image(cart.items[0].dish.name) if restaurant and lines else None),
         items=lines, item_count=sum(l.quantity for l in lines), subtotal=subtotal, delivery_fee=delivery_fee,
         taxes=taxes, total=total, eta_minutes=eta, warnings=warnings,
     )

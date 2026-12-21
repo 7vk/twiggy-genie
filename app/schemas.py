@@ -61,11 +61,13 @@ class CartLine(BaseModel):
     veg_type: str
     allergens: list[str]
     spice_level: int
+    image: str = ""
 
 
 class CartOut(BaseModel):
     restaurant_id: str | None
     restaurant_name: str | None
+    restaurant_image: str | None = None
     items: list[CartLine]
     item_count: int
     subtotal: int
@@ -106,6 +108,9 @@ class OrderOut(BaseModel):
     placed_at: str
     eta_minutes: int
     minutes_remaining: int | None
+    progress: float = Field(0.0, description="0..1 delivery progress, for the rider animation")
+    rider_name: str = ""
+    restaurant_image: str = ""
     timeline: list[dict]
     can_cancel: bool
     message: str = ""

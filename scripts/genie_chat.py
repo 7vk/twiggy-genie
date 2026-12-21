@@ -25,6 +25,12 @@ async def main():
                 print(f"  [{'ok' if d['ok'] else 'ERR'}] {d['summary']}")
             elif k in ("preview", "order"):
                 print(f"  <{k} event: total ₹{d.get('total')}>")
+            elif k == "step":
+                print(f"  · step[{d['status']}] {d['label']}")
+            elif k == "results":
+                print("  <results:", [(r["name"], [x["name"] for x in r["dishes"]]) for r in d["restaurants"]], ">")
+            elif k == "suggestions":
+                print("  <chips:", d["chips"], ">")
             elif k == "done":
                 print(f"\n  -- {d}")
             elif k == "error":

@@ -17,6 +17,9 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 | 📐 Design | [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, data model, guardrails table, trade-offs |
 | 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **40/40 intents, 0 constraint violations** |
 
+![Genie: confirmation card with countdown, live cart, constraint chips](docs/genie-preview.png)
+![After "yes": order placed by code, live tracking pushed over SSE](docs/genie-order-tracking.png)
+
 ---
 
 ## Test logins
@@ -153,7 +156,7 @@ in code and covered by `pytest` and `mcp_smoke.py`.
 | M6 | Eval script over 40 intents: task success, violations, tool calls, latency, cost | ✅ |
 | G1 | Streaming replies with a readable tool-call trace (expand to see arguments and JSON) | ✅ |
 | G2 | Preference memory: "your usual" from past orders, in the sidebar and Genie's context; "order my usual" | ✅ |
-| G3 | Live order tracking pushed over SSE into the chat and orders panel | ✅ |
+| G3 | Live order tracking pushed over SSE into the chat and orders panel (simulated time runs 10× faster: `SIM_TIME_SCALE=0.1`) | ✅ |
 | Bonus | **Voice ordering**: speech in (Web Speech API, en-IN) and speech out (read-aloud toggle) | ✅ (Chrome/Edge) |
 | Bonus | **Hinglish**: "kuch meetha bhejo under 150" works; replies in Hinglish when you write in it | ✅ |
 | Bonus | **Time-of-day suggestions**: Genie knows the IST time and meal slot (breakfast / lunch / snacks / dinner / late night) | ✅ |

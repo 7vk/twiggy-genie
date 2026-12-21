@@ -214,6 +214,7 @@ pre, code { font-family: var(--mono); font-size: 12.5px; }
   display: flex; flex-direction: column; gap: 24px; justify-content: center;
 }
 .auth-hero .logo-word, .auth-hero .logo-genie { color: #fff; }
+.auth-hero .logo svg { border-radius: 14px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55), 0 10px 24px -10px rgba(120, 40, 0, 0.6); }
 .auth-hero .logo-genie { background: rgba(255, 255, 255, 0.2); }
 .auth-hero h1 { font-size: clamp(32px, 4vw, 48px); font-weight: 800; letter-spacing: -0.03em; }
 .hero-accent { color: #fff4d6; }
@@ -480,7 +481,7 @@ pre, code { font-family: var(--mono); font-size: 12.5px; }
 .composer:focus-within { border-color: var(--brand); box-shadow: var(--ring); }
 .composer.is-listening { border-color: var(--red); box-shadow: 0 0 0 3px rgba(214, 59, 59, 0.2); }
 .composer textarea {
-  flex: 1 1 200px; min-width: 0; border: 0; outline: none; resize: none; background: transparent;
+  flex: 1 1 120px; min-width: 0; border: 0; outline: none; resize: none; background: transparent;
   padding: 9px 0; max-height: 160px; line-height: 1.45;
 }
 .composer textarea:focus-visible { box-shadow: none; }
@@ -635,7 +636,9 @@ pre, code { font-family: var(--mono); font-size: 12.5px; }
 
   .layout { display: flex; flex-direction: column; padding: 10px; gap: 12px; }
   .col-center { height: calc(100svh - var(--topbar-h) - 20px); min-height: 480px; }
-  .col-left { display: flex; }
+  .col-center { order: 1; }
+  .col-right { order: 2; }
+  .col-left { order: 3; display: flex; align-items: stretch; }
   .chat { border-radius: 16px; }
   .chat-scroll { padding: 14px 10px 6px; }
   .examples { grid-template-columns: 1fr; }

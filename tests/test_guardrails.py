@@ -96,3 +96,9 @@ def test_stated_constraints():
     assert policy.stated_allergens("chinese food, I am allergic to soy") == ["soy"]
     assert policy.stated_max_total("within 30 minutes") is None
     assert policy.stated_diet("I eat non-veg, not vegetarian") is None
+
+
+def test_policy_edge_cases_from_review():
+    assert policy.stated_max_total("budget ₹10,000 for the party") == 10000
+    assert policy.stated_diet("I am ovo-vegetarian") == "eggetarian"
+    assert policy.stated_diet("I am not Jain, just get me a thali") is None

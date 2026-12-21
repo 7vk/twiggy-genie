@@ -117,6 +117,7 @@ class OrderPreview(Base):
     taxes: Mapped[int] = mapped_column(Integer)
     total: Mapped[int] = mapped_column(Integer)
     eta_minutes: Mapped[int] = mapped_column(Integer)
+    delivery_address: Mapped[str] = mapped_column(String(300), default="")  # what the user saw and confirmed
     warnings: Mapped[list] = mapped_column(JSON, default=list)
     requires_explicit_ack: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

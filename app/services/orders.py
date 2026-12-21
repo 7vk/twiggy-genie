@@ -64,6 +64,7 @@ def preview_order(s: Session, user: User) -> PreviewOut:
         items=[l.model_dump() for l in priced.items],
         subtotal=priced.subtotal, delivery_fee=priced.delivery_fee, taxes=priced.taxes, total=priced.total,
         eta_minutes=priced.eta_minutes or 0,
+        delivery_address=_delivery_address(user),
         warnings=warnings,
         requires_explicit_ack=needs_ack,
         created_at=now,
@@ -114,6 +115,9 @@ def place_order(s: Session, user: User, confirmation_id: str | None, acknowledge
                             "Call preview_order again and get the user's confirmation for the new cart.", 409)
     for it in cart.items:
         assert_dish_allowed(s, user, it.dish)
+    if preview.delivery_address and preview.delivery_address != _delivery_address(user):
+        raise E.TwiggyError(E.CART_CHANGED, "The delivery address changed after the preview.",
+                            "Call preview_order again so the user confirms the new address.", 409)
     if preview.requires_explicit_ack and not acknowledge_high_value:
         raise E.TwiggyError(
             E.HIGH_VALUE_CONFIRMATION_REQUIRED,
@@ -127,26 +131,33 @@ def place_order(s: Session, user: User, confirmation_id: str | None, acknowledge
     ).rowcount
     if claimed != 1:
         raise E.TwiggyError(E.CONFIRMATION_USED, "That confirmation id was already used.", None, 409)
+    # ...and claim this exact cart version, so two different previews of the same cart can't both order it.
+    cart_claimed = s.execute(
+        update(Cart).where(Cart.user_id == user.id, Cart.version == cart.version).values(version=Cart.version + 1)
+    ).rowcount
+    if cart_claimed != 1:
+        raise E.TwiggyError(E.CART_CHANGED, "The cart changed while placing the order.",
+                            "Call preview_order again.", 409)
+    s.refresh(cart)
 
     restaurant = s.get(Restaurant, preview.restaurant_id)
     dist = haversine_km(user_location(user), (restaurant.lat, restaurant.lng))
     prep = max(it.dish.prep_minutes for it in cart.items)
     travel = travel_minutes(dist)
     order = Order(
-        id="ORD-" + secrets.token_hex(3).upper(),
+        id="ORD-" + secrets.token_hex(5).upper(),
         user_id=user.id,
         restaurant_id=restaurant.id,
         confirmation_id=cid,
         items=preview.items,
         subtotal=preview.subtotal, delivery_fee=preview.delivery_fee, taxes=preview.taxes, total=preview.total,
-        delivery_address=_delivery_address(user),  # from the profile, never from a tool argument
+        delivery_address=preview.delivery_address or _delivery_address(user),  # from the profile, never a tool argument
         prep_minutes=prep, travel_minutes=travel, eta_minutes=prep + travel,
         status="PLACED", placed_at=utcnow(),
     )
     s.add(order)
     cart.items.clear()
     cart.restaurant_id = None
-    cart.version += 1
     s.flush()
     out = order_out(s, order)
     out.message = f"Order {order.id} placed with {restaurant.name}. ETA about {order.eta_minutes} minutes."
@@ -174,8 +185,11 @@ def compute_status(order: Order, now: datetime | None = None) -> tuple[str, list
     now = now or utcnow()
     placed = _as_utc(order.placed_at)
     if order.cancelled_at is not None:
-        timeline = [{"status": "PLACED", "at": placed.isoformat(), "done": True},
-                    {"status": "CANCELLED", "at": _as_utc(order.cancelled_at).isoformat(), "done": True}]
+        cancelled = _as_utc(order.cancelled_at)
+        reached = (cancelled - placed).total_seconds() / 60
+        timeline = [{"status": n, "at": (placed + timedelta(minutes=off)).isoformat(), "done": True}
+                    for n, off in _stage_offsets(order) if off <= reached]
+        timeline.append({"status": "CANCELLED", "at": cancelled.isoformat(), "done": True})
         return "CANCELLED", timeline, None
     elapsed = (now - placed).total_seconds() / 60
     status = "PLACED"
@@ -237,10 +251,12 @@ def cancel_order(s: Session, user: User, order_id: str, reason: str | None = Non
                             f"Order {order.id} is {status} and can no longer be cancelled.",
                             "Orders can be cancelled only before the restaurant starts preparing them.", 409,
                             {"status": status})
-    order.cancelled_at = utcnow()
-    order.cancel_reason = (reason or "")[:200] or None
-    order.status = "CANCELLED"
-    s.flush()
+    now = utcnow()
+    done = s.execute(update(Order).where(Order.id == order.id, Order.cancelled_at.is_(None))
+                     .values(cancelled_at=now, cancel_reason=(reason or "")[:200] or None, status="CANCELLED")).rowcount
+    if done != 1:
+        raise E.TwiggyError(E.CANCEL_NOT_ALLOWED, f"Order {order.id} is already cancelled.", None, 409, {"status": "CANCELLED"})
+    s.refresh(order)
     out = order_out(s, order)
     out.message = f"Order {order.id} cancelled. A full refund of ₹{order.total} is on its way."
     return out

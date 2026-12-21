@@ -12,6 +12,7 @@ dependencies = [
     "httpx>=0.29.0",
     "mcp>=2.4.0,<3",
     "openai>=3.74.1",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",

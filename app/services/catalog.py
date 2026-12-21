@@ -138,7 +138,7 @@ def search_restaurants(
         c = cuisine.strip().lower()
         want_cuisine = _CUISINE_ALIASES.get(c, cuisine.strip().title())
 
-    results: list[tuple[float, RestaurantSummary]] = []
+    results: list[tuple[float, RestaurantSummary, int]] = []
     closed_skipped = 0
     blocked_by_profile = 0
     for r in rows:
@@ -178,16 +178,17 @@ def search_restaurants(
         matches.sort(key=lambda x: (-x[0], x[1].price))
         top = [dish_out(user, d, extra_allergens, extra_diet) for _, d in matches[:dishes_per_restaurant]]
         summary = restaurant_summary(user, r, top)
+        min_price = min(d.price for _, d in matches)
         score = (5 if name_hit else 0) + (2 if cuisine_hit else 0) + max(m[0] for m in matches) + r.rating / 5
-        results.append((score, summary))
+        results.append((score, summary, min_price))
 
     key = {
         "rating": lambda x: -x[1].rating,
         "eta": lambda x: x[1].eta_minutes,
-        "price": lambda x: min(d.price for d in x[1].matching_dishes),
+        "price": lambda x: x[2],
     }.get(sort_by, lambda x: -x[0])
     results.sort(key=key)
-    out = [r for _, r in results[: max(1, min(limit, 20))]]
+    out = [r for _, r, _ in results[: max(1, min(limit, 20))]]
 
     notes = []
     if closed_skipped:

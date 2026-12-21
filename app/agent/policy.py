@@ -109,7 +109,9 @@ def stated_allergens(text: str) -> list[str]:
 
 def stated_diet(text: str) -> str | None:
     t = (text or "").lower()
-    if re.search(r"\bjain\b", t):
+    if re.search(r"\b(eggetarian|ovo[- ]?vegetarian|veg but (i )?eat eggs?|veg \+ eggs?)\b", t):
+        return "eggetarian"
+    if re.search(r"\bjain\b", t) and not re.search(r"\b(not|non|no)[- ]jain\b|\bnot (a )?jain\b", t):
         return "jain"
     if re.search(r"\b(i am|i'm|im|i’m)\s+(a\s+)?(vegetarian|veg)\b|\bpure veg\b|\bonly veg\b|\bveg only\b|\bvegetarian\b", t) \
             and not re.search(r"\bnon[- ]?veg", t):
@@ -120,8 +122,8 @@ def stated_diet(text: str) -> str | None:
 
 
 def stated_max_total(text: str) -> int | None:
-    m = re.search(r"\b(under|below|less than|within|max(?:imum)?|upto|up to|budget(?: of)?|not more than)\s*(?:rs\.?|₹|inr)?\s*(\d{2,6})\b(?!\s*(?:min|mins|minutes|people|persons))", text or "", re.I)
-    return int(m.group(2)) if m else None
+    m = re.search(r"\b(under|below|less than|within|max(?:imum)?|upto|up to|budget(?: of)?|not more than)\s*(?:rs\.?|₹|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d{2,6})\b(?!\s*(?:min|mins|minutes|people|persons))", text or "", re.I)
+    return int(m.group(2).replace(",", "")) if m else None
 
 
 def stated_max_eta(text: str) -> int | None:

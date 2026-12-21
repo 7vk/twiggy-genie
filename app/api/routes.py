@@ -95,7 +95,8 @@ def _apply_profile(u: User, p: ProfileFields) -> None:
 def signup(body: SignupIn, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(func.lower(User.email) == body.email)):
         raise HTTPException(409, "An account with this email already exists")
-    u = User(email=body.email, password_hash=hash_password(body.password), allergens=[])
+    u = User(email=body.email, password_hash=hash_password(body.password), allergens=[], city="Bengaluru",
+             diet="nonveg", default_budget=500, address="", name="")
     _apply_profile(u, body)
     if u.lat is None:
         u.lat, u.lng = CITY_CENTRES[u.city]

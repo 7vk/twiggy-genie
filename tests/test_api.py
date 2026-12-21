@@ -163,3 +163,28 @@ def test_demo_user_seeded(client):
     h = {"Authorization": f"Bearer {r.json()['token']}"}
     hist = client.get("/api/orders", headers=h).json()
     assert hist["usual"]["restaurant_id"] == "R001"
+
+
+def test_signup_minimal_does_not_crash(client):
+    r = client.post("/api/auth/signup", json={"email": "min@x.co", "password": "longenough1"})
+    assert r.status_code == 200 and r.json()["user"]["city"] == "Bengaluru"
+
+
+def test_two_previews_cannot_both_order(client, make_user):
+    h, _ = make_user()
+    client.post("/api/cart/items", json={"dish_id": "D0001"}, headers=h)
+    p1 = client.post("/api/orders/preview", headers=h).json()
+    p2 = client.post("/api/orders/preview", headers=h).json()
+    assert client.post("/api/orders", json={"confirmation_id": p1["confirmation_id"]}, headers=h).status_code == 200
+    r = client.post("/api/orders", json={"confirmation_id": p2["confirmation_id"]}, headers=h)
+    assert r.status_code in (400, 409) and r.json()["error_code"] in ("CART_CHANGED", "CART_EMPTY")
+
+
+def test_address_change_after_preview_requires_new_preview(client):
+    tok = client.post("/api/auth/signup", json={"email": "addr@x.co", "password": "longenough1", "address": "Old St"}).json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    client.post("/api/cart/items", json={"dish_id": "D0001"}, headers=h)
+    p = client.post("/api/orders/preview", headers=h).json()
+    client.patch("/api/me", json={"address": "New St"}, headers=h)
+    r = client.post("/api/orders", json={"confirmation_id": p["confirmation_id"]}, headers=h)
+    assert r.json()["error_code"] == "CART_CHANGED"

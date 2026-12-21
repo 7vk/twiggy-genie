@@ -6,6 +6,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          prune-cache: false
       - run: uv sync --frozen
       - name: Unit + integration tests
         run: uv run pytest -q
@@ -14,7 +16,9 @@ jobs:
           JWT_SECRET: ci-secret-that-is-long-enough-for-hs256-0123456789
           DATABASE_URL: sqlite:///./ci.db
         run: |
-          uv run uvicorn app.main:app --port 8000 &
+          .venv/bin/uvicorn app.main:app --port 8000 &
+          echo $! > server.pid
           for i in $(seq 1 30); do curl -sf localhost:8000/healthz && break; sleep 1; done
           PYTHONPATH=. uv run python scripts/mcp_smoke.py | tee smoke.txt
+          kill $(cat server.pid)
           ! grep -q '^FAIL' smoke.txt

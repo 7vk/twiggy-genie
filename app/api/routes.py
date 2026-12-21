@@ -92,7 +92,7 @@ def _apply_profile(u: User, p: ProfileFields) -> None:
 # ---------- auth ----------
 
 @router.post("/auth/signup", response_model=TokenOut, tags=["auth"])
-def signup(body: SignupIn, db: Session = Depends(get_db)):
+def signup(body: SignupIn, db: Session = Depends(get_db, scope="function")):
     if db.scalar(select(User).where(func.lower(User.email) == body.email)):
         raise HTTPException(409, "An account with this email already exists")
     u = User(email=body.email, password_hash=hash_password(body.password), allergens=[], city="Bengaluru",
@@ -106,7 +106,7 @@ def signup(body: SignupIn, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/login", response_model=TokenOut, tags=["auth"])
-def login(body: LoginIn, db: Session = Depends(get_db)):
+def login(body: LoginIn, db: Session = Depends(get_db, scope="function")):
     u = db.scalar(select(User).where(func.lower(User.email) == body.email.strip().lower()))
     if not u or not verify_password(body.password, u.password_hash):
         raise HTTPException(401, "Wrong email or password")
@@ -141,7 +141,7 @@ class EvalProfile(BaseModel):
 
 
 @router.post("/eval/token", tags=["eval"])
-def eval_token(body: EvalProfile, db: Session = Depends(get_db)):
+def eval_token(body: EvalProfile, db: Session = Depends(get_db, scope="function")):
     """Creates a fresh user with this profile and returns a bearer token for /mcp."""
     import secrets
 
@@ -172,14 +172,14 @@ def search(
     min_rating: float | None = None, max_eta_minutes: int | None = None, min_spice: int | None = Query(None, ge=1, le=5),
     max_spice: int | None = Query(None, ge=1, le=5), exclude_allergens: list[str] | None = Query(None),
     include_closed: bool = False, sort_by: str = "relevance", limit: int = Query(10, ge=1, le=20),
-    user: User = Depends(current_user), db: Session = Depends(get_db),
+    user: User = Depends(current_user), db: Session = Depends(get_db, scope="function"),
 ):
     return catalog.search_restaurants(db, user, q, cuisine, veg_only, max_price, min_rating, max_eta_minutes,
                                       min_spice, max_spice, exclude_allergens, None, include_closed, sort_by, limit)
 
 
 @router.get("/restaurants/{restaurant_id}/menu", response_model=MenuResult, tags=["catalogue"])
-def menu(restaurant_id: str, only_suitable: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def menu(restaurant_id: str, only_suitable: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return catalog.get_menu(db, user, restaurant_id, only_suitable)
 
 
@@ -196,22 +196,22 @@ class QtyIn(BaseModel):
 
 
 @router.get("/cart", response_model=CartOut, tags=["cart"])
-def get_cart(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get_cart(user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return cart_svc.view_cart(db, user)
 
 
 @router.post("/cart/items", response_model=CartOut, tags=["cart"])
-def add_item(body: AddIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def add_item(body: AddIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return cart_svc.add_to_cart(db, user, body.dish_id, body.quantity, body.replace_cart)
 
 
 @router.patch("/cart/items/{dish_id}", response_model=CartOut, tags=["cart"])
-def set_qty(dish_id: str, body: QtyIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def set_qty(dish_id: str, body: QtyIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return cart_svc.update_cart_item(db, user, dish_id, body.quantity)
 
 
 @router.delete("/cart", response_model=CartOut, tags=["cart"])
-def clear(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def clear(user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return cart_svc.clear_cart(db, user)
 
 
@@ -227,25 +227,25 @@ class CancelIn(BaseModel):
 
 
 @router.post("/orders/preview", response_model=PreviewOut, tags=["orders"])
-def preview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def preview(user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return orders.preview_order(db, user)
 
 
 @router.post("/orders", response_model=OrderOut, tags=["orders"])
-def place(body: PlaceIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def place(body: PlaceIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return orders.place_order(db, user, body.confirmation_id, body.acknowledge_high_value)
 
 
 @router.get("/orders", response_model=OrderHistoryOut, tags=["orders"])
-def history(limit: int = Query(10, ge=1, le=20), user: User = Depends(current_user), db: Session = Depends(get_db)):
+def history(limit: int = Query(10, ge=1, le=20), user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return orders.order_history(db, user, limit)
 
 
 @router.get("/orders/{order_id}", response_model=OrderOut, tags=["orders"])
-def track(order_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def track(order_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return orders.track_order(db, user, order_id)
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderOut, tags=["orders"])
-def cancel(order_id: str, body: CancelIn | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def cancel(order_id: str, body: CancelIn | None = None, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return orders.cancel_order(db, user, order_id, body.reason if body else None)

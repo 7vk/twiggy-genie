@@ -28,6 +28,10 @@ mcp_app = mcp.streamable_http_app(
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
+    from app.config import get_settings
+
+    if get_settings().jwt_secret == "dev-only-change-me":
+        logging.getLogger(__name__).warning("JWT_SECRET is the development default: set it in production!")
     init_db()
     async with mcp.session_manager.run():
         yield

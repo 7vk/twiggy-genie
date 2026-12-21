@@ -44,6 +44,13 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
+    # Render/Railway expose the public URL; use it when PUBLIC_BASE_URL wasn't set explicitly.
+    if "PUBLIC_BASE_URL" not in os.environ:
+        for var in ("RENDER_EXTERNAL_URL", "RAILWAY_PUBLIC_DOMAIN"):
+            if os.environ.get(var):
+                v = os.environ[var]
+                s.public_base_url = v if v.startswith("http") else f"https://{v}"
+                break
     if not s.internal_mcp_url:
         s.internal_mcp_url = f"http://127.0.0.1:{os.environ.get('PORT', '8000')}/mcp"
     return s

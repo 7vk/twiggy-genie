@@ -1,0 +1,45 @@
+"""Central settings, read from environment variables (and .env in development)."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # Storage. SQLite locally; set a postgresql+psycopg:// URL in production.
+    database_url: str = "sqlite:///./twiggy.db"
+
+    # Auth
+    jwt_secret: str = "dev-only-change-me"
+    jwt_ttl_hours: int = 24 * 30
+
+    # Public URL of this deployment (used in MCP auth metadata and by Genie to reach /mcp).
+    public_base_url: str = "http://localhost:8000"
+    # Where Genie connects to the MCP server. Defaults to the local process.
+    internal_mcp_url: str = "http://127.0.0.1:8000/mcp"
+
+    # LLM (OpenRouter, OpenAI-compatible API)
+    openrouter_api_key: str = ""
+    llm_base_url: str = "https://openrouter.ai/api/v1"
+    llm_model: str = "anthropic/claude-haiku-5.5"
+    llm_fallback_model: str = "deepseek/deepseek-v4.1-flash"
+
+    # Business rules (code-level guardrails)
+    high_value_threshold: int = 2000  # rupees; orders above this need an extra explicit confirmation
+    confirmation_ttl_seconds: int = 300  # preview_order confirmation ids expire after 5 minutes
+    max_quantity_per_item: int = 20
+
+    # Order simulator: 1.0 = real time, 0.1 = a 30-minute order completes in 3 minutes.
+    sim_time_scale: float = 0.1
+    # Opening hours: the dataset's `is_open` flag is always enforced. Enforcing `open_hours`
+    # against the IST clock as well is optional, so automated tests at 3 AM don't break.
+    enforce_open_hours: bool = False
+    # Carts can only hold dishes from restaurants in the user's own city.
+    allow_cross_city: bool = False
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

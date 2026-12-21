@@ -12,7 +12,5 @@ services:
         generateValue: true
       - key: PUBLIC_BASE_URL
         sync: false   # e.g. https://twiggy-genie.onrender.com
-      - key: INTERNAL_MCP_URL
-        value: http://127.0.0.1:8000/mcp
       - key: DATABASE_URL
         sync: false   # Neon/Supabase postgres URL; leave empty to use SQLite (resets on redeploy)

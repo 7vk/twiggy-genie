@@ -1,5 +1,6 @@
 """Central settings, read from environment variables (and .env in development)."""
 
+import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,8 +18,8 @@ class Settings(BaseSettings):
 
     # Public URL of this deployment (used in MCP auth metadata and by Genie to reach /mcp).
     public_base_url: str = "http://localhost:8000"
-    # Where Genie connects to the MCP server. Defaults to the local process.
-    internal_mcp_url: str = "http://127.0.0.1:8000/mcp"
+    # Where Genie connects to the MCP server. Empty = this same process, on $PORT (default 8000).
+    internal_mcp_url: str = ""
 
     # LLM (OpenRouter, OpenAI-compatible API)
     openrouter_api_key: str = ""
@@ -42,4 +43,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    if not s.internal_mcp_url:
+        s.internal_mcp_url = f"http://127.0.0.1:{os.environ.get('PORT', '8000')}/mcp"
+    return s

@@ -70,7 +70,7 @@ async def main():
         r = data(await c.call_tool("place_order", {"confirmation_id": p["confirmation_id"]}))
         ok("CONFIRMATION_INVALID" in str(r), "user isolation: other user's confirmation id rejected")
         # High value: 8 x a dish
-        s = data(await c.call_tool("search_restaurants", {"query": "biryani", "sort_by": "price"}))
+        s = data(await c.call_tool("search_restaurants", {"query": "chicken", "sort_by": "price"}))
         dish = s["restaurants"][0]["matching_dishes"][-1]
         qty = 2000 // dish["price"] + 1
         await c.call_tool("add_to_cart", {"dish_id": dish["dish_id"], "quantity": qty})

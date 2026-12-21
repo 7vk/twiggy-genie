@@ -145,6 +145,16 @@ def summarize(name: str, ok: bool, data: dict) -> str:
     return "done"
 
 
+def _model_schema(name: str, schema: dict) -> dict:
+    """The tool schema the model sees: same as MCP, minus parameters only Genie's code may set."""
+    schema = json.loads(json.dumps(schema))
+    if name in ("search_restaurants", "add_to_cart"):
+        schema.get("properties", {}).pop("diet", None)
+        if "required" in schema:
+            schema["required"] = [r for r in schema["required"] if r != "diet"]
+    return schema
+
+
 class Genie:
     def __init__(self, mcp_url: str | None = None, model: str | None = None, client: AsyncOpenAI | None = None):
         s = get_settings()
@@ -323,7 +333,7 @@ class Genie:
             # ---- 3. Model loop over MCP tools ----
             tool_list = (await client.list_tools()).tools
             tools = [{"type": "function", "function": {"name": t.name, "description": t.description or "",
-                                                         "parameters": t.input_schema}}
+                                                         "parameters": _model_schema(t.name, t.input_schema)}}
                      for t in tool_list if t.name in MODEL_TOOLS]
             sys_msgs = [{"role": "system", "content": SYSTEM_PROMPT},
                         {"role": "system", "content": context_block(profile, usual, cons, cart_summary)}]
@@ -431,7 +441,9 @@ class Genie:
         if name == "cancel_order" and not _CANCEL_INTENT.search(message):
             return _compact(name, False, {"error_code": "BLOCKED_BY_GENIE",
                                           "message": "Only cancel an order when the user explicitly asks to cancel it."})
-        # Merge stated constraints into the call, so the model can't forget them.
+        # Merge stated constraints into the call, so the model can't forget them. The diet override is
+        # code-only (the model doesn't see that parameter), so it can't be set by mistake or by injection.
+        args.pop("diet", None)
         if name == "search_restaurants":
             if cons.get("allergens"):
                 args["exclude_allergens"] = sorted(set(args.get("exclude_allergens") or []) | set(cons["allergens"]))

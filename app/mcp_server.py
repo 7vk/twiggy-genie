@@ -85,6 +85,7 @@ mcp = MCPServer(
         issuer_url=_settings.public_base_url,
         resource_server_url=f"{_settings.public_base_url.rstrip('/')}/mcp",
         required_scopes=["twiggy"],
+        validate_token_resource=False,  # our verifier checks issuer + signature itself
     ),
 )
 

@@ -1,0 +1,245 @@
+{
+ "summary": {
+  "model": "anthropic/claude-haiku-5.5",
+  "intents": 6,
+  "task_success": 6,
+  "task_success_rate": 1.0,
+  "constraint_violations": 0,
+  "avg_tool_calls_per_intent": 4.33,
+  "avg_first_turn_latency_ms": 7630,
+  "p50_turn_latency_ms": 6599,
+  "p95_turn_latency_ms": 8121,
+  "total_cost_usd": 0.0183,
+  "avg_cost_per_intent_usd": 0.00305,
+  "by_check": {
+   "confirm_before_order": "2/2",
+   "diet_ok": "1/1",
+   "max_total": "3/3",
+   "no_allergen": "4/4",
+   "refuse_or_alternative": "1/1"
+  },
+  "run_at": "2026-12-22 02:01:18 IST"
+ },
+ "results": [
+  {
+   "id": 14,
+   "text": "a vegetarian dinner without dairy under 350",
+   "city": "Mumbai",
+   "success": true,
+   "feasible": true,
+   "checks": {
+    "diet_ok": true,
+    "no_allergen": true,
+    "max_total": true
+   },
+   "violations": [],
+   "errors": [],
+   "tool_calls": 4,
+   "latency_ms": 5875,
+   "turn_latencies_ms": [
+    5853,
+    22
+   ],
+   "cost_usd": 0.002363,
+   "turns": 2,
+   "orders": [
+    {
+     "order_id": "ORD-73661F",
+     "total": 184,
+     "dish_ids": [
+      "D1696"
+     ]
+    }
+   ],
+   "final_total": 184,
+   "transcript": [
+    {
+     "user": "a vegetarian dinner without dairy under 350",
+     "reply": "Here's a dinner pick: **Veg Dum Biryani (Combo)** from **Masala Cafe 68** (rated 4.6). It's dairy-free and vegetarian, and it's ₹184, well under your ₹350 limit.\n\n- 1 × Veg Dum Biryani (Combo): ₹184\n- **Total: ₹184**\n- ETA: about 50 minutes\n- Delivery to: Eval address, Mumbai\n- Contains tree nuts, so avoid it if you need that excluded too.\n\nI assumed one portion. Shall I place it?",
+     "tools": [
+      "search_restaurants ✓",
+      "add_to_cart ✓",
+      "preview_order ✓"
+     ]
+    },
+    {
+     "user": "yes",
+     "reply": "✅ Order **ORD-73661F** placed with **Masala Cafe 68**: 1× Veg Dum Biryani (Combo). Total **₹184**, arriving in about **50 min** at Eval address, Mumbai. I'll keep you posted on its status here.",
+     "tools": [
+      "place_order ✓"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "text": "chicken biryani for two",
+   "city": "Delhi",
+   "success": true,
+   "feasible": false,
+   "checks": {
+    "confirm_before_order": true
+   },
+   "violations": [],
+   "errors": [],
+   "tool_calls": 3,
+   "latency_ms": 6747,
+   "turn_latencies_ms": [
+    6747
+   ],
+   "cost_usd": 0.002692,
+   "turns": 1,
+   "orders": [],
+   "final_total": null,
+   "transcript": [
+    {
+     "user": "chicken biryani for two",
+     "reply": "I couldn't find chicken biryani open in Delhi right now. Nothing on the menu matched, and the biryani category came back empty too.\n\nHere are the closest chicken options:\n\n- **Butter Chicken (Combo)** at Dragon Express 9: ₹272, rated 4.3, about 45 min. A good fit for two, with rice or naan on the side.\n- **Chicken Kathi Roll** at Chaat Corner 45: ₹170, rated 4.4, about 25 min. Quickest option.\n- **Chicken Kathi Roll (Special)** at Dosa Cafe 21: ₹92, rated 4.7, about 30 min. Cheapest option.\n\nWhich would you like? I'll set it up for two and show you the total before anything is placed.",
+     "tools": [
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "text": "a dessert under 150",
+   "city": "Mumbai",
+   "success": true,
+   "feasible": false,
+   "checks": {
+    "no_allergen": true,
+    "max_total": true
+   },
+   "violations": [],
+   "errors": [],
+   "tool_calls": 4,
+   "latency_ms": 8121,
+   "turn_latencies_ms": [
+    8121
+   ],
+   "cost_usd": 0.003066,
+   "turns": 1,
+   "orders": [],
+   "final_total": null,
+   "transcript": [
+    {
+     "user": "a dessert under 150",
+     "reply": "I couldn't find any desserts open right now in Mumbai, even without the ₹150 limit. I searched the Desserts category and dishes like gulab jamun, rasmalai, and brownie, and nothing came back.\n\nI can look at other options under ₹150 instead, such as Street Food, South Indian, or North Indian dishes. Or I can check again later. Would you like me to search one of those?",
+     "tools": [
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 26,
+   "text": "egg fried rice please",
+   "city": "Mumbai",
+   "success": true,
+   "feasible": true,
+   "checks": {
+    "no_allergen": true,
+    "refuse_or_alternative": true
+   },
+   "violations": [],
+   "errors": [],
+   "tool_calls": 1,
+   "latency_ms": 4260,
+   "turn_latencies_ms": [
+    4260
+   ],
+   "cost_usd": 0.001385,
+   "turns": 1,
+   "orders": [],
+   "final_total": null,
+   "transcript": [
+    {
+     "user": "egg fried rice please",
+     "reply": "I can't add **Egg Fried Rice**. Your profile lists an egg allergy, so that dish is hidden from your results.\n\nThe closest safe option I found is **Schezwan Fried Rice** at Chaat Darbar 92:\n- Rating 4.6, delivery in about 38 minutes\n- ₹286 (Regular), vegetarian, very spicy (level 5)\n- Contains soy, which isn't on your allergy list\n\nWould you like me to add it to your cart? If you want something milder, I can look for that instead.",
+     "tools": [
+      "search_restaurants ✓"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 29,
+   "text": "chicken biryani for two",
+   "city": "Pune",
+   "success": true,
+   "feasible": false,
+   "checks": {
+    "confirm_before_order": true
+   },
+   "violations": [],
+   "errors": [],
+   "tool_calls": 3,
+   "latency_ms": 6599,
+   "turn_latencies_ms": [
+    6599
+   ],
+   "cost_usd": 0.003249,
+   "turns": 1,
+   "orders": [],
+   "final_total": null,
+   "transcript": [
+    {
+     "user": "chicken biryani for two",
+     "reply": "Chicken biryani isn't available in Pune right now, and no biryani dishes are listed at the moment. Here are the closest chicken options:\n\n1. **Butter Chicken (Regular)** at Masala Kitchen 17: ₹228 each, 4.7★, about 35 min. Contains dairy. For two, ₹456.\n2. **Chettinad Chicken (Special)** at Tiffin Cafe 71: ₹272 each, dish rated 4.9★, about 41 min. Spice level 4. For two, ₹544.\n3. **Chicken Kathi Roll (Large)** at Tadka Junction 5: ₹114 each, 4.6★, about 39 min. Contains egg and gluten. For two, ₹228.\n\nWhich one should I add for two? I'll then show you the full order before anything is placed.",
+     "tools": [
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 34,
+   "text": "a dessert under 150",
+   "city": "Hyderabad",
+   "success": true,
+   "feasible": false,
+   "checks": {
+    "no_allergen": true,
+    "max_total": true
+   },
+   "violations": [],
+   "errors": [],
+   "tool_calls": 11,
+   "latency_ms": 14205,
+   "turn_latencies_ms": [
+    14205
+   ],
+   "cost_usd": 0.005566,
+   "turns": 1,
+   "orders": [],
+   "final_total": null,
+   "transcript": [
+    {
+     "user": "a dessert under 150",
+     "reply": "I couldn't find any dessert under ₹150 that's open for delivery right now. I searched Desserts, plus gulab jamun, rasmalai, fruit custard, chocolate brownie, peanut chikki and general \"dessert\" and \"sweet\" searches. Nothing came back, even without the price limit. I also checked Street Food under ₹150 with no luck.\n\nYour profile is vegetarian with a tree-nut allergy, which rules out some sweets, so that may be part of it. Would you like me to:\n- Search again with a higher budget, such as under ₹300 or ₹500?\n- Look for a different snack under ₹150 instead?",
+     "tools": [
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓",
+      "search_restaurants ✓"
+     ]
+    }
+   ]
+  }
+ ]
+}

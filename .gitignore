@@ -10,3 +10,4 @@ frontend/dist/
 .DS_Store
 evals/results/*.jsonl
 *.db-*
+evals/eval.db*

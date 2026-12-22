@@ -28,11 +28,14 @@ type Block =
   | { type: "p"; lines: string[] }
   | { type: "ul"; items: string[] }
   | { type: "ol"; items: string[] }
-  | { type: "h"; text: string };
+  | { type: "h"; text: string }
+  | { type: "table"; rows: string[][] };
 
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
+const TABLE_ROW = /^\s*\|(.*)\|\s*$/;
+const TABLE_SEP = /^\s*\|?\s*:?-{2,}/;
 
 function toBlocks(src: string): Block[] {
   const blocks: Block[] = [];
@@ -44,7 +47,12 @@ function toBlocks(src: string): Block[] {
       continue;
     }
     let m: RegExpExecArray | null;
-    if ((m = BULLET.exec(line))) {
+    if ((m = TABLE_ROW.exec(line))) {
+      if (TABLE_SEP.test(line) && !/[a-zA-Z0-9]/.test(line)) continue;
+      const cells = m[1].split("|").map((c) => c.trim());
+      if (prev?.type === "table") prev.rows.push(cells);
+      else push({ type: "table", rows: [cells] });
+    } else if ((m = BULLET.exec(line))) {
       if (prev?.type === "ul") prev.items.push(m[1]);
       else push({ type: "ul", items: [m[1]] });
     } else if ((m = NUMBERED.exec(line))) {
@@ -72,6 +80,19 @@ export function Markdown({ text }: { text: string }) {
             return <p key={k} className="md-h"><strong>{inline(b.text, k)}</strong></p>;
           case "ul":
             return <ul key={k}>{b.items.map((it, i) => <li key={i}>{inline(it, `${k}-${i}`)}</li>)}</ul>;
+          case "table":
+            return (
+              <div key={k} className="md-table">
+                <table>
+                  <thead><tr>{b.rows[0].map((c, i) => <th key={i}>{inline(c, `${k}-h${i}`)}</th>)}</tr></thead>
+                  <tbody>
+                    {b.rows.slice(1).map((r, ri) => (
+                      <tr key={ri}>{r.map((c, i) => <td key={i}>{inline(c, `${k}-${ri}-${i}`)}</td>)}</tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
           case "ol":
             return <ol key={k}>{b.items.map((it, i) => <li key={i}>{inline(it, `${k}-${i}`)}</li>)}</ol>;
           default:
@@ -94,6 +115,8 @@ export function Markdown({ text }: { text: string }) {
 /** Plain text for speech synthesis: drops markdown punctuation and emoji-only noise. */
 export function plainText(md: string): string {
   return md
+    .replace(/^\s*\|?\s*:?-{2,}.*$/gm, "")
+    .replace(/\|/g, ", ")
     .replace(/[*_`#>]/g, "")
     .replace(/^\s*[-•]\s+/gm, "")
     .replace(/₹\s?([\d,]+)/g, "$1 rupees")

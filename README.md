@@ -17,8 +17,13 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 | 📐 Design | [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, data model, guardrails table, trade-offs |
 | 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **40/40 intents, 0 constraint violations** |
 
-![Genie: confirmation card with countdown, live cart, constraint chips](docs/genie-preview.png)
-![After "yes": order placed by code, live tracking pushed over SSE](docs/genie-order-tracking.png)
+| Home | Menu: dishes you can't eat are explained and locked |
+|---|---|
+| ![Home feed with Genie prompt, order-again card and cuisines](docs/home.png) | ![Restaurant menu: peanut dish dimmed with "Contains peanut · not for you"](docs/menu-allergen.png) |
+| **Genie: bill preview, waits for your yes** | **Live tracking** |
+| ![Genie drawer with confirmation card, countdown and quick replies](docs/genie-preview.png) | ![Order tracking with rider, route and timeline](docs/genie-order-tracking.png) |
+
+The customer never sees MCP, tools or tokens: they browse like any food app, or tell Genie what they want. The developer surface (MCP endpoint, access key) lives under **Profile → Connected apps**.
 
 ---
 

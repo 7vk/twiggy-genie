@@ -1,6 +1,7 @@
-// Shapes mirrored from the FastAPI backend (app/schemas.py) and the Genie SSE contract.
+// Shapes mirrored from the FastAPI backend (docs/API_V2.md).
 
 export type Diet = "veg" | "jain" | "eggetarian" | "nonveg";
+export type VegType = "veg" | "egg" | "nonveg";
 
 export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
 export const ALLERGENS = ["dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"] as const;
@@ -40,6 +41,48 @@ export interface AuthResponse {
   user: Profile;
 }
 
+export interface RestaurantCard {
+  restaurant_id: string;
+  name: string;
+  cuisine: string;
+  rating: number;
+  rating_count: number;
+  eta_minutes: number;
+  distance_km: number;
+  cost_for_two: number;
+  is_open: boolean;
+  open_hours: string;
+  image: string;
+  tagline: string;
+  top_dishes: string[];
+  safe_dish_count: number;
+  total_dishes: number;
+  pure_veg: boolean;
+  price_band: number;
+  description?: string;
+}
+
+export interface DishCard {
+  dish_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  name: string;
+  description: string;
+  category: string;
+  price: number;
+  veg_type: VegType;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  prep_minutes: number;
+  rating: number;
+  bestseller: boolean;
+  image: string;
+  suitable_for_you: boolean;
+  blocked_reasons: string[];
+  eta_minutes?: number;
+}
+
 export interface CartLine {
   dish_id: string;
   name: string;
@@ -49,11 +92,13 @@ export interface CartLine {
   veg_type: string;
   allergens: string[];
   spice_level: number;
+  image?: string;
 }
 
 export interface Cart {
   restaurant_id: string | null;
   restaurant_name: string | null;
+  restaurant_image?: string | null;
   items: CartLine[];
   item_count: number;
   subtotal: number;
@@ -69,7 +114,7 @@ export type OrderStatus = "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVER
 
 export interface TimelineStep {
   status: OrderStatus;
-  at: string;
+  at: string | null;
   done: boolean;
 }
 
@@ -78,22 +123,28 @@ export interface Order {
   status: OrderStatus;
   restaurant_id: string;
   restaurant_name: string;
+  restaurant_image?: string;
   items: CartLine[];
   total: number;
   delivery_address: string;
   placed_at: string;
   eta_minutes: number;
   minutes_remaining: number | null;
+  progress?: number;
+  rider_name?: string;
   timeline: TimelineStep[];
   can_cancel: boolean;
   message: string;
 }
 
+/** /api/home and /api/orders return slightly different "usual" shapes; both are accepted. */
 export interface Usual {
   restaurant_id: string;
   restaurant_name: string;
+  restaurant_image?: string;
   times_ordered: number;
-  favourite_dishes: { dish_id: string; name: string; quantity_total: number }[];
+  dishes?: { dish_id: string; name: string }[];
+  favourite_dishes?: { dish_id: string; name: string; quantity_total?: number }[];
 }
 
 export interface OrderHistory {
@@ -101,7 +152,45 @@ export interface OrderHistory {
   usual: Usual | null;
 }
 
-// ---------- Genie ----------
+export interface Cuisine {
+  name: string;
+  image: string;
+  count: number;
+}
+
+export interface HomeData {
+  greeting: string;
+  meal_slot: string;
+  city: string;
+  address: string;
+  usual: Usual | null;
+  cuisines: Cuisine[];
+  restaurants: RestaurantCard[];
+  genie_prompts: string[];
+}
+
+export interface BrowseParams {
+  cuisine?: string;
+  veg?: boolean;
+  sort?: "relevance" | "rating" | "eta" | "cost_low" | "cost_high";
+  min_rating?: number;
+  max_eta?: number;
+  max_cost_for_two?: number;
+  q?: string;
+}
+
+export interface SearchData {
+  q: string;
+  dishes: DishCard[];
+  restaurants: RestaurantCard[];
+  did_you_mean: string | null;
+  note?: string | null;
+}
+
+export interface RestaurantDetail {
+  restaurant: RestaurantCard;
+  sections: { title: string; dishes: DishCard[] }[];
+}
 
 export interface Preview {
   confirmation_id: string;
@@ -118,6 +207,8 @@ export interface Preview {
   expires_at: string;
 }
 
+// ---------- Genie ----------
+
 export interface ToolCallState {
   id: string;
   name: string;
@@ -129,15 +220,32 @@ export interface ToolCallState {
   error?: unknown;
 }
 
+export interface StepState {
+  id: string;
+  label: string;
+  status: "running" | "done" | "blocked";
+  detail?: string;
+}
+
+export interface GenieResultGroup {
+  restaurant_id: string;
+  name: string;
+  rating: number;
+  eta_minutes: number;
+  image: string;
+  dishes: DishCard[];
+}
+
 export interface TurnStats {
   tool_calls: number;
   latency_ms: number;
   cost_usd?: number;
+  pending_confirmation?: boolean;
 }
 
 export type MessagePart =
   | { kind: "text"; text: string }
-  | { kind: "tool"; tool: ToolCallState }
+  | { kind: "results"; groups: GenieResultGroup[] }
   | { kind: "preview"; preview: Preview }
   | { kind: "order"; order: Order }
   | { kind: "error"; message: string };
@@ -146,6 +254,9 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   parts: MessagePart[];
+  steps: StepState[];
+  tools: ToolCallState[];
+  suggestions?: string[];
   streaming?: boolean;
   stats?: TurnStats;
 }

@@ -3,14 +3,30 @@
 
 import type {
   AuthResponse,
+  BrowseParams,
   Cart,
   HistoryMessage,
+  HomeData,
   Order,
   OrderHistory,
+  Preview,
   Profile,
   ProfileUpdate,
+  RestaurantCard,
+  RestaurantDetail,
+  SearchData,
   SignupBody,
 } from "./types";
+
+function qs(params: Record<string, string | number | boolean | undefined | null>): string {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "" || v === false) continue;
+    u.set(k, String(v));
+  }
+  const s = u.toString();
+  return s ? `?${s}` : "";
+}
 
 const TOKEN_KEY = "twiggy.token";
 
@@ -114,11 +130,22 @@ export const api = {
   updateMe: (patch: ProfileUpdate) => request<Profile>("PATCH", "/api/me", patch),
   mcpToken: () => request<{ token: string }>("POST", "/api/me/mcp-token"),
 
+  home: () => request<HomeData>("GET", "/api/home"),
+  browse: (p: BrowseParams) =>
+    request<{ count: number; restaurants: RestaurantCard[] }>("GET", `/api/restaurants/browse${qs({ ...p })}`),
+  restaurant: (id: string) => request<RestaurantDetail>("GET", `/api/restaurants/${encodeURIComponent(id)}`),
+  search: (q: string) => request<SearchData>("GET", `/api/search${qs({ q })}`),
+
   cart: () => request<Cart>("GET", "/api/cart"),
+  addItem: (dishId: string, quantity = 1, replaceCart = false) =>
+    request<Cart>("POST", "/api/cart/items", { dish_id: dishId, quantity, replace_cart: replaceCart }),
   setQuantity: (dishId: string, quantity: number) =>
     request<Cart>("PATCH", `/api/cart/items/${encodeURIComponent(dishId)}`, { quantity }),
   clearCart: () => request<Cart>("DELETE", "/api/cart"),
 
+  preview: () => request<Preview>("POST", "/api/orders/preview"),
+  placeOrder: (confirmationId: string, acknowledgeHighValue = false) =>
+    request<Order>("POST", "/api/orders", { confirmation_id: confirmationId, acknowledge_high_value: acknowledgeHighValue }),
   orders: (limit = 10) => request<OrderHistory>("GET", `/api/orders?limit=${limit}`),
   order: (id: string) => request<Order>("GET", `/api/orders/${encodeURIComponent(id)}`),
   cancelOrder: (id: string, reason?: string) =>

@@ -60,8 +60,10 @@ def search(client: httpx.Client, query: str) -> list[dict]:
     return []
 
 
-def pick(pages: list[dict]) -> dict | None:
+def pick(pages: list[dict], avoid: str = "") -> dict | None:
     for p in pages:
+        if p["title"] == avoid:
+            continue
         ii = (p.get("imageinfo") or [{}])[0]
         if ii.get("mime") != "image/jpeg" or ii.get("width", 0) < 500:
             continue
@@ -76,7 +78,9 @@ def pick(pages: list[dict]) -> dict | None:
 
 
 def main() -> None:
-    only = set(sys.argv[1:])
+    # Optional overrides: "Dish Name=alternative query" re-fetches just those dishes.
+    overrides = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
+    only = {a.split("=", 1)[0] for a in sys.argv[1:]}
     (OUT / "dishes").mkdir(parents=True, exist_ok=True)
     (OUT / "cuisines").mkdir(parents=True, exist_ok=True)
     credits_path = OUT / "CREDITS.json"
@@ -89,7 +93,7 @@ def main() -> None:
                 continue
             if not only and (OUT / key).exists():
                 continue
-            choice = pick(search(client, query))
+            choice = pick(search(client, overrides.get(name, query)), avoid=credits.get(key, {}).get("title", ""))
             if not choice:
                 print("MISS", name, "|", query)
                 continue

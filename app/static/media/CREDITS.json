@@ -106,10 +106,10 @@
  },
  "dishes/grilled-chicken-bowl.jpg": {
   "name": "Grilled Chicken Bowl",
-  "title": "File:Caesar Salad & Grilled Chicken (30548011308).jpg",
-  "page": "https://commons.wikimedia.org/wiki/File:Caesar_Salad_%26_Grilled_Chicken_(30548011308).jpg",
-  "license": "CC BY 2.0",
-  "artist": "Prayitno / Thank you for (12 millions +) view from Los Angeles, USA"
+  "title": "File:Gilled chicken breast salad.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Gilled_chicken_breast_salad.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Sarkar Sayantan"
  },
  "dishes/gulab-jamun.jpg": {
   "name": "Gulab Jamun",
@@ -225,10 +225,10 @@
  },
  "dishes/peanut-chikki.jpg": {
   "name": "Peanut Chikki",
-  "title": "File:Peanut Chikki With Caramel.jpg",
-  "page": "https://commons.wikimedia.org/wiki/File:Peanut_Chikki_With_Caramel.jpg",
+  "title": "File:Peanut chikki, a popular foodstuff of jaggery and peanut is available commercially all over India.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Peanut_chikki,_a_popular_foodstuff_of_jaggery_and_peanut_is_available_commercially_all_over_India.jpg",
   "license": "CC BY-SA 4.0",
-  "artist": "Prakrutim"
+  "artist": "Sarangbombatkar"
  },
  "dishes/prawn-curry.jpg": {
   "name": "Prawn Curry",
@@ -243,5 +243,138 @@
   "page": "https://commons.wikimedia.org/wiki/File:Healthy_quinoa_salad_with_dried_fruit.jpg",
   "license": "CC BY 4.0",
   "artist": "TorbeyCharbel"
+ },
+ "dishes/rava-upma.jpg": {
+  "name": "Rava Upma",
+  "title": "File:Upma South India.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Upma_South_India.JPG",
+  "license": "CC BY-SA 4.0",
+  "artist": "Intodustin"
+ },
+ "dishes/rogan-josh.jpg": {
+  "name": "Rogan Josh",
+  "title": "File:Rogan josh02.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Rogan_josh02.jpg",
+  "license": "CC BY 2.0",
+  "artist": "gahdjun"
+ },
+ "dishes/schezwan-fried-rice.jpg": {
+  "name": "Schezwan Fried Rice",
+  "title": "File:Schezwan Egg Fried Rice with raitha 03.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Schezwan_Egg_Fried_Rice_with_raitha_03.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Nandhinikandhasamy"
+ },
+ "dishes/vada-pav.jpg": {
+  "name": "Vada Pav",
+  "title": "File:Crunchy Crispy Vada pav.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Crunchy_Crispy_Vada_pav.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Sharvarism"
+ },
+ "dishes/veg-dum-biryani.jpg": {
+  "name": "Veg Dum Biryani",
+  "title": "File:Vegetable Biryani IMG 001.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Vegetable_Biryani_IMG_001.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Phadke09"
+ },
+ "dishes/veg-hakka-noodles.jpg": {
+  "name": "Veg Hakka Noodles",
+  "title": "File:Tasty hakka noodles image.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Tasty_hakka_noodles_image.jpg",
+  "license": "CC BY 4.0",
+  "artist": "SGUae"
+ },
+ "dishes/veg-manchurian.jpg": {
+  "name": "Veg Manchurian",
+  "title": "File:Gobi manchurian.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Gobi_manchurian.jpg",
+  "license": "CC BY 2.5",
+  "artist": "scaredy_kat"
+ },
+ "cuisines/north-indian.jpg": {
+  "name": "North Indian",
+  "title": "File:North Indian Vegetarian Thali-MB51.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:North_Indian_Vegetarian_Thali-MB51.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Rajeeb Dutta"
+ },
+ "cuisines/south-indian.jpg": {
+  "name": "South Indian",
+  "title": "File:Dosa-chutney-sambhar.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Dosa-chutney-sambhar.jpg",
+  "license": "CC BY 2.0",
+  "artist": "Roland"
+ },
+ "cuisines/chinese.jpg": {
+  "name": "Chinese",
+  "title": "File:Chinese noodles and manchow soup.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Chinese_noodles_and_manchow_soup.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Wind Hashira"
+ },
+ "cuisines/healthy.jpg": {
+  "name": "Healthy",
+  "title": "File:Healthy salad bowl (42231145040).jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Healthy_salad_bowl_(42231145040).jpg",
+  "license": "CC BY 2.0",
+  "artist": "Ella Olsson from Stockholm, Sweden"
+ },
+ "cuisines/seafood.jpg": {
+  "name": "Seafood",
+  "title": "File:Meen curry 2.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Meen_curry_2.JPG",
+  "license": "CC BY-SA 2.5",
+  "artist": "Kalakki at Malayalam Wikipedia"
+ },
+ "cuisines/desserts.jpg": {
+  "name": "Desserts",
+  "title": "File:Stacked sweets at an Indian Mithaiwala.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Stacked_sweets_at_an_Indian_Mithaiwala.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Sneha G Gupta"
+ },
+ "dishes/lemon-rice.jpg": {
+  "name": "Lemon Rice",
+  "title": "File:ಚಿತ್ರಾನ್ನ.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:%E0%B2%9A%E0%B2%BF%E0%B2%A4%E0%B3%8D%E0%B2%B0%E0%B2%BE%E0%B2%A8%E0%B3%8D%E0%B2%A8.JPG",
+  "license": "CC BY-SA 4.0",
+  "artist": "ನಳಪಾಕ"
+ },
+ "dishes/rasmalai.jpg": {
+  "name": "Rasmalai",
+  "title": "File:Ras malai.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Ras_malai.jpg",
+  "license": "CC0",
+  "artist": "Darakshanehaluddin"
+ },
+ "dishes/sprouts-chaat.jpg": {
+  "name": "Sprouts Chaat",
+  "title": "File:Sprouts salad.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Sprouts_salad.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "Keerthinellikkalaya"
+ },
+ "dishes/veg-thali-coastal.jpg": {
+  "name": "Veg Thali (Coastal)",
+  "title": "File:Kerala Sadya Feast.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Kerala_Sadya_Feast.jpg",
+  "license": "CC BY-SA 4.0",
+  "artist": "athulvis"
+ },
+ "cuisines/street-food.jpg": {
+  "name": "Street Food",
+  "title": "File:Pani Puri Stall - Kolkata 2013-10-11 3268.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Pani_Puri_Stall_-_Kolkata_2013-10-11_3268.JPG",
+  "license": "CC BY 3.0",
+  "artist": "Biswarup Ganguly"
+ },
+ "cuisines/biryani.jpg": {
+  "name": "Biryani",
+  "title": "File:Chicken Hyderabadi Biryani.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Chicken_Hyderabadi_Biryani.JPG",
+  "license": "CC BY-SA 4.0",
+  "artist": "Dheerajk88"
  }
 }

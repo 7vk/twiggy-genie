@@ -177,7 +177,7 @@ def search(
     q: str | None = None, cuisine: str | None = None, veg_only: bool = False, max_price: int | None = None,
     min_rating: float | None = None, max_eta_minutes: int | None = None, min_spice: int | None = Query(None, ge=1, le=5),
     max_spice: int | None = Query(None, ge=1, le=5), exclude_allergens: list[str] | None = Query(None),
-    include_closed: bool = False, sort_by: str = "relevance", limit: int = Query(10, ge=1, le=20),
+    include_closed: bool = False, sort_by: str = "relevance", limit: int = Query(10, ge=1, le=50),
     user: User = Depends(current_user), db: Session = Depends(get_db, scope="function"),
 ):
     return catalog.search_restaurants(db, user, q, cuisine, veg_only, max_price, min_rating, max_eta_minutes,
@@ -271,7 +271,7 @@ def place(body: PlaceIn, user: User = Depends(current_user), db: Session = Depen
 
 
 @router.get("/orders", response_model=OrderHistoryOut, tags=["orders"])
-def history(limit: int = Query(10, ge=1, le=20), user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
+def history(limit: int = Query(10, ge=1, le=50), user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     return orders.order_history(db, user, limit)
 
 

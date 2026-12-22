@@ -1,57 +1,43 @@
+// Centered dialog on desktop, bottom sheet on mobile. Escape and backdrop click close it.
+
 import { useEffect, useRef, type ReactNode } from "react";
+import { CloseIcon } from "./Icons";
 
-interface Props {
-  title: string;
+export function Modal({ open, onClose, title, children, footer, labelledBy, size = "md" }: {
+  open: boolean;
   onClose: () => void;
+  title?: ReactNode;
   children: ReactNode;
-}
-
-/** Accessible dialog: focus moves in on open, Escape closes, focus is trapped and restored. */
-export function Modal({ title, onClose, children }: Props) {
+  footer?: ReactNode;
+  labelledBy?: string;
+  size?: "sm" | "md";
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
   useEffect(() => {
+    if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    const el = ref.current;
-    const first = el?.querySelector<HTMLElement>("input, select, textarea, button:not(.modal-close)");
-    (first ?? el)?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeRef.current();
-      if (e.key === "Tab" && el) {
-        const items = el.querySelectorAll<HTMLElement>("a, button, input, select, textarea, [tabindex]:not([tabindex='-1'])");
-        if (!items.length) return;
-        const firstItem = items[0];
-        const lastItem = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === firstItem) {
-          e.preventDefault();
-          lastItem.focus();
-        } else if (!e.shiftKey && document.activeElement === lastItem) {
-          e.preventDefault();
-          firstItem.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    document.body.classList.add("no-scroll");
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    window.setTimeout(() => ref.current?.querySelector<HTMLElement>("[data-autofocus], button.btn-primary, button")?.focus(), 30);
     return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.classList.remove("no-scroll");
-      prev?.focus();
+      window.removeEventListener("keydown", onKey);
+      prev?.focus?.();
     };
-  }, []);
-
+  }, [open, onClose]);
+  if (!open) return null;
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={ref} tabIndex={-1}>
-        <header className="modal-head">
-          <h2 id="modal-title">{title}</h2>
-          <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </header>
-        {children}
+      <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy ?? "modal-title"} ref={ref}>
+        {title && (
+          <div className="modal-head">
+            <h2 id="modal-title">{title}</h2>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+              <CloseIcon size={18} />
+            </button>
+          </div>
+        )}
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>
   );

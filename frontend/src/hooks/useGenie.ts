@@ -1,23 +1,13 @@
 // Genie conversation state: sends a chat turn, consumes the SSE stream and folds each event into
-// the current assistant message (text, tool chips, preview/order cards, errors, stats).
+// the current assistant message (text, friendly steps, raw tool trace, results, preview/order cards).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorMessage } from "../api";
 import { uid } from "../format";
 import { readSSE, safeJSON } from "../sse";
-import type { Cart, ChatMessage, HistoryMessage, MessagePart, Order, Preview, ToolCallState, TurnStats } from "../types";
+import type { Cart, ChatMessage, GenieResultGroup, HistoryMessage, MessagePart, Order, Preview, StepState, ToolCallState, TurnStats } from "../types";
 
-const GUARDRAIL_CODES = [
-  "ALLERGEN_CONFLICT",
-  "DIET_CONFLICT",
-  "CONFIRMATION_REQUIRED",
-  "HIGH_VALUE_CONFIRMATION_REQUIRED",
-  "CONFIRMATION_INVALID",
-  "CONFIRMATION_EXPIRED",
-  "CONFIRMATION_USED",
-  "BUDGET_EXCEEDED",
-  "GUARDRAIL",
-];
+const GUARDRAIL = /ALLERGEN|DIET|CONFIRMATION|BUDGET|GUARDRAIL/;
 
 export function errorCodeOf(error: unknown, summary?: string): string | null {
   if (error && typeof error === "object") {
@@ -31,37 +21,27 @@ export function errorCodeOf(error: unknown, summary?: string): string | null {
 }
 
 interface ToolCallEvent { id: string; name: string; arguments: unknown }
-interface ToolResultEvent {
-  id: string;
-  name: string;
-  ok: boolean;
-  summary?: string;
-  duration_ms?: number;
-  result?: unknown;
-  error?: unknown;
-}
+interface ToolResultEvent { id: string; name: string; ok: boolean; summary?: string; duration_ms?: number; result?: unknown; error?: unknown }
 
 function fromHistory(messages: HistoryMessage[]): ChatMessage[] {
-  return messages.map((m) => {
-    const parts: MessagePart[] = [];
-    if (m.role === "assistant" && m.tools) {
-      for (const t of m.tools) {
+  return messages
+    .filter((m) => m.content || m.tools?.length)
+    .map((m) => ({
+      id: uid(),
+      role: m.role,
+      parts: m.content ? [{ kind: "text", text: m.content } as MessagePart] : [],
+      steps: [],
+      tools: (m.tools ?? []).map((t) => {
         const code = t.ok === false ? errorCodeOf(null, t.summary) : null;
-        parts.push({
-          kind: "tool",
-          tool: {
-            id: uid("t"),
-            name: t.name,
-            arguments: t.arguments ?? {},
-            status: t.ok === false ? (code && GUARDRAIL_CODES.includes(code) ? "blocked" : "failed") : "ok",
-            summary: t.summary,
-          },
-        });
-      }
-    }
-    if (m.content) parts.push({ kind: "text", text: m.content });
-    return { id: uid(), role: m.role, parts };
-  });
+        return {
+          id: uid("t"),
+          name: t.name,
+          arguments: t.arguments ?? {},
+          status: t.ok === false ? (code && GUARDRAIL.test(code) ? "blocked" : "failed") : "ok",
+          summary: t.summary,
+        } satisfies ToolCallState;
+      }),
+    }));
 }
 
 export interface GenieCallbacks {
@@ -70,148 +50,153 @@ export interface GenieCallbacks {
   onTurnDone: (finalText: string) => void;
 }
 
-export function useGenie(callbacks: GenieCallbacks) {
+export function useGenie(callbacks: GenieCallbacks, enabled: boolean) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
-  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const loaded = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const cbRef = useRef(callbacks);
   cbRef.current = callbacks;
 
   useEffect(() => {
-    let alive = true;
+    if (!enabled || loaded.current) return;
+    loaded.current = true;
+    setLoadingHistory(true);
     api
       .genieHistory()
-      .then((h) => alive && setMessages(fromHistory(h.messages ?? [])))
+      .then((h) => setMessages((cur) => (cur.length ? cur : fromHistory(h.messages ?? []))))
       .catch(() => {
-        /* Genie not deployed yet or no history: start fresh */
+        /* no history yet */
       })
-      .finally(() => alive && setLoadingHistory(false));
-    return () => {
-      alive = false;
-      abortRef.current?.abort();
-    };
-  }, []);
+      .finally(() => setLoadingHistory(false));
+  }, [enabled]);
 
-  const send = useCallback(
-    async (raw: string) => {
-      const text = raw.trim();
-      if (!text || abortRef.current) return;
-      const assistantId = uid();
-      setMessages((prev) => [
-        ...prev,
-        { id: uid(), role: "user", parts: [{ kind: "text", text }] },
-        { id: assistantId, role: "assistant", parts: [], streaming: true },
-      ]);
-      setStreaming(true);
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
+  useEffect(() => () => abortRef.current?.abort(), []);
 
-      const update = (fn: (m: ChatMessage) => ChatMessage) =>
-        setMessages((prev) => prev.map((m) => (m.id === assistantId ? fn(m) : m)));
-      const addPart = (part: MessagePart) => update((m) => ({ ...m, parts: [...m.parts, part] }));
-      const patchTool = (id: string, patch: Partial<ToolCallState>) =>
-        update((m) => ({
-          ...m,
-          parts: m.parts.map((p) => (p.kind === "tool" && p.tool.id === id ? { ...p, tool: { ...p.tool, ...patch } } : p)),
-        }));
+  const send = useCallback(async (raw: string) => {
+    const text = raw.trim();
+    if (!text || abortRef.current) return;
+    const assistantId = uid();
+    setMessages((prev) => [
+      ...prev.map((m) => (m.suggestions ? { ...m, suggestions: undefined } : m)),
+      { id: uid(), role: "user", parts: [{ kind: "text", text }], steps: [], tools: [] },
+      { id: assistantId, role: "assistant", parts: [], steps: [], tools: [], streaming: true },
+    ]);
+    setStreaming(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
 
-      let finalText = "";
-      let sawDone = false;
-      try {
-        const res = await api.genieChat(text, ctrl.signal);
-        if (!res.body) throw new ApiError(0, "Genie returned an empty response.");
-        for await (const ev of readSSE(res.body, ctrl.signal)) {
-          switch (ev.event) {
-            case "token": {
-              const d = safeJSON<{ text?: string }>(ev.data);
-              const chunk = d?.text ?? "";
-              if (!chunk) break;
-              finalText += chunk;
-              update((m) => {
-                const last = m.parts[m.parts.length - 1];
-                if (last?.kind === "text") {
-                  return { ...m, parts: [...m.parts.slice(0, -1), { kind: "text", text: last.text + chunk }] };
-                }
-                return { ...m, parts: [...m.parts, { kind: "text", text: chunk }] };
-              });
-              break;
-            }
-            case "tool_call": {
-              const d = safeJSON<ToolCallEvent>(ev.data);
-              if (!d) break;
-              // A new tool round starts a fresh text segment; only the last segment is read aloud.
-              finalText = "";
-              addPart({ kind: "tool", tool: { id: d.id || uid("t"), name: d.name, arguments: d.arguments, status: "running" } });
-              break;
-            }
-            case "tool_result": {
-              const d = safeJSON<ToolResultEvent>(ev.data);
-              if (!d) break;
-              const code = d.ok ? null : errorCodeOf(d.error, d.summary);
-              patchTool(d.id, {
-                status: d.ok ? "ok" : code && GUARDRAIL_CODES.includes(code) ? "blocked" : "failed",
-                summary: d.summary,
-                durationMs: d.duration_ms,
-                result: d.result,
-                error: d.error,
-              });
-              break;
-            }
-            case "cart": {
-              const d = safeJSON<Cart | { cart: Cart }>(ev.data);
-              if (d) cbRef.current.onCart("cart" in d ? d.cart : d);
-              break;
-            }
-            case "preview": {
-              const d = safeJSON<Preview>(ev.data);
-              if (d) addPart({ kind: "preview", preview: d });
-              break;
-            }
-            case "order": {
-              const d = safeJSON<Order | { order: Order }>(ev.data);
-              if (!d) break;
-              const order = "order" in d ? d.order : d;
-              addPart({ kind: "order", order });
-              cbRef.current.onOrder(order);
-              break;
-            }
-            case "error": {
-              const d = safeJSON<{ message?: string }>(ev.data);
-              addPart({ kind: "error", message: d?.message || "Genie hit a snag. Please try again." });
-              break;
-            }
-            case "done": {
-              const d = safeJSON<TurnStats>(ev.data);
-              sawDone = true;
-              update((m) => ({ ...m, stats: d ?? undefined, streaming: false }));
-              break;
-            }
-            default:
-              break;
+    const update = (fn: (m: ChatMessage) => ChatMessage) =>
+      setMessages((prev) => prev.map((m) => (m.id === assistantId ? fn(m) : m)));
+    const addPart = (part: MessagePart) => update((m) => ({ ...m, parts: [...m.parts, part] }));
+
+    let finalText = "";
+    try {
+      const res = await api.genieChat(text, ctrl.signal);
+      if (!res.body) throw new ApiError(0, "Genie returned an empty response.");
+      for await (const ev of readSSE(res.body, ctrl.signal)) {
+        switch (ev.event) {
+          case "token": {
+            const chunk = safeJSON<{ text?: string }>(ev.data)?.text ?? "";
+            if (!chunk) break;
+            finalText += chunk;
+            update((m) => {
+              const last = m.parts[m.parts.length - 1];
+              if (last?.kind === "text") return { ...m, parts: [...m.parts.slice(0, -1), { kind: "text", text: last.text + chunk }] };
+              return { ...m, parts: [...m.parts, { kind: "text", text: chunk }] };
+            });
+            break;
           }
+          case "step": {
+            const d = safeJSON<StepState>(ev.data);
+            if (!d) break;
+            update((m) => {
+              const i = m.steps.findIndex((s) => s.id === d.id);
+              const steps = i >= 0 ? m.steps.map((s, j) => (j === i ? { ...s, ...d } : s)) : [...m.steps, d];
+              return { ...m, steps };
+            });
+            break;
+          }
+          case "tool_call": {
+            const d = safeJSON<ToolCallEvent>(ev.data);
+            if (!d) break;
+            finalText = "";
+            update((m) => ({ ...m, tools: [...m.tools, { id: d.id || uid("t"), name: d.name, arguments: d.arguments, status: "running" }] }));
+            break;
+          }
+          case "tool_result": {
+            const d = safeJSON<ToolResultEvent>(ev.data);
+            if (!d) break;
+            const code = d.ok ? null : errorCodeOf(d.error, d.summary);
+            update((m) => ({
+              ...m,
+              tools: m.tools.map((t) =>
+                t.id === d.id
+                  ? { ...t, status: d.ok ? "ok" : code && GUARDRAIL.test(code) ? "blocked" : "failed", summary: d.summary, durationMs: d.duration_ms, result: d.result, error: d.error }
+                  : t,
+              ),
+            }));
+            break;
+          }
+          case "results": {
+            const d = safeJSON<{ restaurants?: GenieResultGroup[] }>(ev.data);
+            if (d?.restaurants?.length) addPart({ kind: "results", groups: d.restaurants });
+            break;
+          }
+          case "suggestions": {
+            const d = safeJSON<{ chips?: string[] }>(ev.data);
+            if (d?.chips?.length) update((m) => ({ ...m, suggestions: d.chips }));
+            break;
+          }
+          case "cart": {
+            const d = safeJSON<Cart | { cart: Cart }>(ev.data);
+            if (d) cbRef.current.onCart("cart" in d ? d.cart : d);
+            break;
+          }
+          case "preview": {
+            const d = safeJSON<Preview | { preview: Preview }>(ev.data);
+            if (d) addPart({ kind: "preview", preview: "preview" in d ? d.preview : d });
+            break;
+          }
+          case "order": {
+            const d = safeJSON<Order | { order: Order }>(ev.data);
+            if (!d) break;
+            const order = "order" in d ? d.order : d;
+            addPart({ kind: "order", order });
+            cbRef.current.onOrder(order);
+            break;
+          }
+          case "error": {
+            const d = safeJSON<{ message?: string }>(ev.data);
+            addPart({ kind: "error", message: d?.message || "Genie hit a snag. Please try again." });
+            break;
+          }
+          case "done": {
+            const d = safeJSON<TurnStats>(ev.data);
+            update((m) => ({ ...m, stats: d ?? undefined, streaming: false }));
+            break;
+          }
+          default:
+            break;
         }
-        if (!sawDone) update((m) => ({ ...m, streaming: false }));
-        cbRef.current.onTurnDone(finalText);
-      } catch (e) {
-        if (e instanceof DOMException && e.name === "AbortError") {
-          update((m) => ({ ...m, streaming: false }));
-        } else {
-          update((m) => ({ ...m, streaming: false, parts: [...m.parts, { kind: "error", message: errorMessage(e) }] }));
-        }
-      } finally {
-        // Any tool still spinning when the stream ends never got a result.
-        update((m) => ({
-          ...m,
-          streaming: false,
-          parts: m.parts.map((p) => (p.kind === "tool" && p.tool.status === "running" ? { ...p, tool: { ...p.tool, status: "failed", summary: p.tool.summary ?? "No result" } } : p)),
-        }));
-        if (abortRef.current === ctrl) abortRef.current = null;
-        setStreaming(false);
       }
-    },
-    [],
-  );
+      cbRef.current.onTurnDone(finalText);
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        update((m) => ({ ...m, parts: [...m.parts, { kind: "error", message: errorMessage(e) }] }));
+      }
+    } finally {
+      update((m) => ({
+        ...m,
+        streaming: false,
+        steps: m.steps.map((s) => (s.status === "running" ? { ...s, status: "done" } : s)),
+        tools: m.tools.map((t) => (t.status === "running" ? { ...t, status: "failed", summary: t.summary ?? "No result" } : t)),
+      }));
+      if (abortRef.current === ctrl) abortRef.current = null;
+      setStreaming(false);
+    }
+  }, []);
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
 

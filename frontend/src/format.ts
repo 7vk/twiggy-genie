@@ -53,3 +53,39 @@ export function seconds(ms: number): string {
 
 let counter = 0;
 export const uid = (prefix = "m"): string => `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
+
+export const etaRange = (m: number | null | undefined): string => {
+  const n = Math.max(10, Math.round((m ?? 30) / 5) * 5);
+  return `${n}-${n + 5} mins`;
+};
+
+export const km = (d: number | null | undefined): string => (d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} km`);
+
+export const firstName = (name: string | undefined): string => (name ?? "").trim().split(/\s+/)[0] || "there";
+
+export function greetingFor(date = new Date()): string {
+  const h = date.getHours();
+  if (h < 5) return "Late night cravings";
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+/** Short status headline for the tracking screen. */
+export const STATUS_HEADLINE: Record<OrderStatus, string> = {
+  PLACED: "Order placed! Waiting for the restaurant",
+  ACCEPTED: "The restaurant has accepted your order",
+  PREPARING: "Your food is being prepared",
+  OUT_FOR_DELIVERY: "Your order is on the way",
+  DELIVERED: "Delivered. Enjoy your meal!",
+  CANCELLED: "This order was cancelled",
+};
+
+/** Backend warnings can carry a code prefix and third-person wording; make them read like the app. */
+export function friendlyWarning(w: string): string {
+  return w
+    .replace(/^[A-Z][A-Z_]+:\s*/, "")
+    .replace(/\bthe user's\b/gi, "your")
+    .replace(/\bthe user\b/gi, "you")
+    .replace(/^\w/, (c) => c.toUpperCase());
+}

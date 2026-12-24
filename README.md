@@ -50,17 +50,23 @@ Logged-in users can also get a token from the web app (**Profile → Connected a
 
 **MCP Inspector**: `npx @modelcontextprotocol/inspector`. Choose transport **Streamable HTTP**, URL `https://twiggy-genie-tgnp.onrender.com/mcp`, and add the header `Authorization: Bearer <token>`.
 
-**Claude Desktop** (config below; verified so far with MCP Inspector and the official Python MCP client, Claude Desktop not yet): `claude_desktop_config.json`:
+**Claude Desktop** ✅ tested on the live deployment (25 Dec 2026): profile, search, bill preview, order after "yes",
+tracking, and an allergen dish refused by the server. Add to `~/Library/Application Support/Claude/claude_desktop_config.json`
+and restart Claude Desktop (⌘Q):
 ```json
 {
   "mcpServers": {
     "twiggy": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://twiggy-genie-tgnp.onrender.com/mcp", "--header", "Authorization: Bearer <token>"]
+      "args": ["-y", "mcp-remote", "https://twiggy-genie-tgnp.onrender.com/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
+      "env": { "TWIGGY_AUTH": "Bearer <token>" }
     }
   }
 }
 ```
+Passing the header through `env` avoids quoting problems with the space in "Bearer …". If Node comes from a version
+manager (nvm, fnm), use the full path to `npx` in `command` and add its folder to `PATH` in `env`, because desktop
+apps don't see your shell's `PATH`.
 
 **Cursor**: `.cursor/mcp.json`: `{"mcpServers":{"twiggy":{"url":"https://twiggy-genie-tgnp.onrender.com/mcp","headers":{"Authorization":"Bearer <token>"}}}}`
 
@@ -174,7 +180,7 @@ in code and covered by `pytest` and `mcp_smoke.py`.
 |---|---|---|
 | M1 | Sign up / log in (bcrypt + JWT), profile (address, diet veg/non-veg/Jain/eggetarian, allergens, budget), per-user carts and orders | ✅ |
 | M2 | Search with cuisine / veg / price / rating / **ETA = prep + distance-based travel** filters, menus, carts, lifecycle `PLACED → … → DELIVERED` via simulator, closed restaurants can't take orders | ✅ |
-| M3 | MCP server: 8 required tools (+4 extras), typed input/output schemas, per-user bearer auth, verified with MCP Inspector and the official MCP client (Claude Desktop via `mcp-remote` configured, not yet verified); `place_order` impossible without a valid, unexpired, unused confirmation id | ✅ |
+| M3 | MCP server: 8 required tools (+4 extras), typed input/output schemas, per-user bearer auth, verified with MCP Inspector, the official MCP client and **Claude Desktop** (via `mcp-remote`, on the live deployment); `place_order` impossible without a valid, unexpired, unused confirmation id | ✅ |
 | M4 | Genie: natural-language ordering on the same MCP tools, multi-turn edits ("make it two", "swap the paneer for something less spicy"), exactly one clarifying question when vague, always previews and waits for "yes" | ✅ |
 | M5 | Guardrails in code: allergens, diet, ₹2,000 re-confirmation, injected restaurant text ignored (sanitised at seed time and has no effect even if missed) | ✅ |
 | M6 | Eval script over 40 intents: task success, violations, tool calls, latency, cost | ✅ |

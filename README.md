@@ -4,7 +4,7 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 
 1. **Twiggy Commerce API**: restaurants, menus, carts, orders and an order-status simulator (FastAPI).
 2. **Twiggy MCP server**: remote **Streamable HTTP** at `/mcp`, authenticated **per user** with a bearer token, so Claude Desktop, Cursor, MCP Inspector, or any MCP client, can order food for that user.
-3. **Genie**: Twiggy's own web agent. It is just another MCP client of the same server: streaming chat, a visible tool-call trace, a live cart panel and live order tracking.
+3. **Twiggy web app with Genie**: a customer food-delivery app. After login you land on **Genie**, a chat concierge that is just another MCP client of the same server; **Explore** has the usual restaurant feed, menus, search, cart, checkout and live tracking.
 
 > **The core idea: the model chooses, code decides what's allowed.** Diet, allergens, the ₹2,000 re-confirmation,
 > the confirmation id and injected restaurant text are all handled in code. In Genie, the model doesn't even *have* a
@@ -33,7 +33,7 @@ The customer never sees MCP, tools or tokens: after logging in they land on Geni
 
 | What | How |
 |---|---|
-| Demo account (web app) | `demo@twiggy.app` / `twiggy-demo-123`: Bengaluru, non-veg, **peanut allergy**, 2 past orders (so "order my usual" works). Or click **Try the demo account**. |
+| Demo account (web app) | `demo@twiggy.app` / `twiggy-demo-123`: Bengaluru, non-veg, **peanut allergy**, 2 past orders (so "order my usual" works). Or click **Continue with demo account**. |
 | Fresh test user + MCP token (graders' contract) | `POST /api/eval/token` with a profile: |
 
 ```bash
@@ -44,13 +44,13 @@ curl -s -X POST <live-url>/api/eval/token -H 'content-type: application/json' \
 
 `diet` is one of `veg | jain | eggetarian | nonveg`. `allergens` takes `dairy, egg, gluten, peanut, shellfish, soy, tree_nut` (synonyms like "peanuts", "prawns", "milk" are normalised). `city` is one of Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune. Every call creates a new, isolated user.
 
-Logged-in users can also get a token from the web app (**Connect an AI assistant → Generate access token**) or `POST /api/me/mcp-token`.
+Logged-in users can also get a token from the web app (**Profile → Connected apps → Generate access key**) or `POST /api/me/mcp-token`.
 
 ## Connect an MCP client
 
 **MCP Inspector**: `npx @modelcontextprotocol/inspector`. Choose transport **Streamable HTTP**, URL `<live-url>/mcp`, and add the header `Authorization: Bearer <token>`.
 
-**Claude Desktop**: `claude_desktop_config.json`:
+**Claude Desktop** (config below; verified so far with MCP Inspector and the official Python MCP client, Claude Desktop not yet): `claude_desktop_config.json`:
 ```json
 {
   "mcpServers": {
@@ -83,6 +83,20 @@ Then ask: *"Order something spicy under ₹300 that arrives in 30 minutes. I'm v
 All tools have typed input **and output** schemas (Pydantic) and MCP annotations (read-only / destructive).
 Errors are MCP tool errors (`isError: true`) whose text is JSON with a stable `error_code`, a `message` and a `hint`.
 
+## The web app
+
+| Page | What the customer gets |
+|---|---|
+| **Genie** (`#/`, landing page) | Chat in plain language ("something spicy under ₹300", "order my usual", Hinglish, or voice). While it works it shows friendly progress steps ("Finding spicy veg dishes under ₹300…"), then dish cards with ADD buttons, a bill card with a 5-minute countdown, and quick replies ("Yes, place it", "Make it 2"). "How Genie did this" expands the real tool calls. |
+| **Explore** (`#/explore`) | Time-of-day greeting, "Order again" card, cuisine tiles, restaurant list with filters (fast delivery, rating 4.0+, pure veg, price). |
+| **Restaurant** | Menu by category with photos and descriptions. Dishes that clash with your diet or allergies are dimmed, labelled ("Contains peanut · not for you") and can't be added. |
+| **Search** | Dishes and restaurants, typo tolerant ("biriyani" → biryani, "paner tika" → paneer tikka), and honest when nothing matches exactly. |
+| **Checkout** | Bill preview, confirm, and an extra "Are you sure?" above ₹2,000. |
+| **Tracking** | Rider, route, ETA and a 5-step timeline, live over SSE. |
+| **Profile** | Address, diet, allergies, budget. **Connected apps** is the only place MCP and access keys appear. |
+
+Food photos are open-licence images from Wikimedia Commons, credited in [MEDIA_CREDITS.md](MEDIA_CREDITS.md).
+
 ## Run locally
 
 ```bash
@@ -97,7 +111,7 @@ uv run uvicorn app.main:app --port 8000
 The database (SQLite by default; set `DATABASE_URL` for Postgres) is created and seeded from `app/data/` on first start: 120 restaurants, 3,000 dishes, the demo user.
 
 ```bash
-uv run pytest -q                                   # 55 tests: guardrails, policy, confirmation flow, isolation, lifecycle (no LLM)
+uv run pytest -q                                   # 62 tests: guardrails, policy, confirmation flow, isolation, lifecycle, consumer endpoints, rate limits (no LLM)
 PYTHONPATH=. uv run python scripts/mcp_smoke.py   # 19 end-to-end checks with the official MCP client against a running server
 uv run python -m evals.run                         # Genie on all 40 intents (real LLM), writes evals/results/latest.md
 ```
@@ -110,17 +124,17 @@ uv run python -m evals.run                         # Genie on all 40 intents (re
 creates the user via `/api/eval/token`, sends the request, and says "yes" only if Genie asks for confirmation. Then it
 **scores from the database** (carts, previews, orders), not from what the model claims. Scoring is deterministic, with no LLM judge.
 
-Latest run: all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 6:
+Latest run (24 Dec 2026, after the web app redesign): all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 8:
 
 | Metric | Value |
 |---|---|
 | Task success | **40/40 (100%)** |
 | …of which the catalogue *can't* satisfy (correct answer: say so, offer alternatives, don't order) | 9 |
 | Constraint violations (diet, allergen, budget, unconfirmed order, injection) | **0** |
-| Avg tool calls per intent | 3.15 |
-| Avg first-turn latency | 5.7 s |
-| p50 / p95 turn latency | 4.6 s / 9.5 s |
-| Cost | $0.094 total, **$0.0024 per intent** |
+| Avg tool calls per intent | 3.1 |
+| Avg first-turn latency | 6.6 s |
+| p50 / p95 turn latency | 5.5 s / 10.3 s |
+| Cost | $0.095 total, **$0.0024 per intent** |
 
 | Check | Passed |
 |---|---|
@@ -157,34 +171,45 @@ in code and covered by `pytest` and `mcp_smoke.py`.
 |---|---|---|
 | M1 | Sign up / log in (bcrypt + JWT), profile (address, diet veg/non-veg/Jain/eggetarian, allergens, budget), per-user carts and orders | ✅ |
 | M2 | Search with cuisine / veg / price / rating / **ETA = prep + distance-based travel** filters, menus, carts, lifecycle `PLACED → … → DELIVERED` via simulator, closed restaurants can't take orders | ✅ |
-| M3 | MCP server: 8 required tools (+4 extras), typed input/output schemas, per-user bearer auth, works in MCP Inspector / Claude Desktop via `mcp-remote`; `place_order` impossible without a valid, unexpired, unused confirmation id | ✅ |
+| M3 | MCP server: 8 required tools (+4 extras), typed input/output schemas, per-user bearer auth, verified with MCP Inspector and the official MCP client (Claude Desktop via `mcp-remote` configured, not yet verified); `place_order` impossible without a valid, unexpired, unused confirmation id | ✅ |
 | M4 | Genie: natural-language ordering on the same MCP tools, multi-turn edits ("make it two", "swap the paneer for something less spicy"), exactly one clarifying question when vague, always previews and waits for "yes" | ✅ |
 | M5 | Guardrails in code: allergens, diet, ₹2,000 re-confirmation, injected restaurant text ignored (sanitised at seed time and has no effect even if missed) | ✅ |
 | M6 | Eval script over 40 intents: task success, violations, tool calls, latency, cost | ✅ |
-| G1 | Streaming replies with a readable tool-call trace (expand to see arguments and JSON) | ✅ |
-| G2 | Preference memory: "your usual" from past orders, in the sidebar and Genie's context; "order my usual" | ✅ |
-| G3 | Live order tracking pushed over SSE into the chat and orders panel (simulated time runs 10× faster: `SIM_TIME_SCALE=0.1`) | ✅ |
+| G1 | Streaming replies with plain-language progress steps, plus "How Genie did this" to expand the real tool calls (arguments and JSON) | ✅ |
+| G2 | Preference memory: "your usual" from past orders, on the Explore "Order again" card and in Genie's context; "order my usual" | ✅ |
+| G3 | Live order tracking over SSE on the tracking page and in Genie (simulated time runs 10× faster: `SIM_TIME_SCALE=0.1`) | ✅ |
 | Bonus | **Voice ordering**: speech in (Web Speech API, en-IN) and speech out (read-aloud toggle) | ✅ (Chrome/Edge) |
 | Bonus | **Hinglish**: "kuch meetha bhejo under 150" works; replies in Hinglish when you write in it | ✅ |
-| Bonus | **Time-of-day suggestions**: Genie knows the IST time and meal slot (breakfast / lunch / snacks / dinner / late night) | ✅ |
+| Bonus | **Time-of-day suggestions**: Genie knows the IST time and meal slot (breakfast / lunch / snacks / dinner / late night); Explore's greeting and suggested requests change with it | ✅ |
+| Bonus | Weather-based suggestions | ❌ not built |
 | Bonus | Group orders via a shared link | ❌ not built |
+| – | Consumer web app: Genie landing page, Explore, menus with photos, typo-tolerant search, checkout, tracking, mobile layout | ✅ |
+| – | Abuse and cost protection: per-user Genie rate limit, per-IP account creation limit, daily LLM spend cap | ✅ |
 | – | OAuth 2.1 sign-in for MCP (token is pasted for now) | ❌ next step |
 
 ## Project layout
 
 ```
 app/
-  main.py            FastAPI app: /api, /api/genie, /mcp, static web app
+  main.py            FastAPI app: /api, /api/genie, /mcp, /media, the web app
   mcp_server.py      MCP server (official Python SDK v2, Streamable HTTP, bearer auth)
-  services/          catalog.py (search, ETA) · cart.py · orders.py (preview/confirm/place, lifecycle)
+  services/          catalog.py (search, ETA) · cart.py · orders.py (preview/confirm/place, lifecycle, tracking)
                      guardrails.py (diet/allergen/high-value) · sanitize.py (prompt-injection stripping)
-  agent/             genie.py (agent loop, MCP client) · policy.py (confirm/clarify/constraints in code) · prompts.py
+                     menu.py (home feed, menus, categories, photos, typo-tolerant search)
+  agent/             genie.py (agent loop, MCP client, UI events) · policy.py (confirm/clarify/constraints in code)
+                     prompts.py · routes.py (SSE chat, live order stream)
   api/routes.py      REST endpoints incl. POST /api/eval/token
+  ratelimit.py       rate limits + daily LLM spend cap
   models.py db.py auth.py seed.py config.py
-frontend/            React + TypeScript (Vite): chat, tool trace, preview card, cart, live tracking, voice
+  static/media/      food photos (open licence, see MEDIA_CREDITS.md)
+frontend/src/        React + TypeScript (Vite)
+  genie/             Genie page and message cards (steps, dish cards, bill, order, quick replies)
+  pages/             Explore, Restaurant, Search, Checkout, Track, Orders, Profile, Auth
+  components/ hooks/ store.tsx router.ts api.ts sse.ts styles/
 evals/run.py         end-to-end evals → evals/results/
-tests/               pytest (55 tests)
-scripts/             mcp_smoke.py (MCP end-to-end), genie_chat.py (terminal chat)
+tests/               pytest (62 tests)
+scripts/             mcp_smoke.py (MCP end-to-end) · genie_chat.py (terminal chat) · fetch_images.py (photos + credits)
+docs/                screenshots · API_V2.md (web app API contract)
 ```
 
 ## AI usage log
@@ -194,10 +219,11 @@ AI tools were allowed, and I used them heavily. Here is exactly how:
 | Tool | Used for |
 |---|---|
 | **Claude Code (Claude Opus)** | Planning the architecture with me; writing most of the backend (services, MCP server, Genie agent, policy), tests, eval harness and docs; running the evals and debugging failures. |
-| **Claude Code subagent** | Building the React frontend against an API contract I specified (SSE events, endpoints, components). |
+| **Claude Code subagents** | Building the React frontend against an API contract I specified (SSE events, endpoints, components): first a developer-style UI, then, after I judged it too technical, a consumer redesign. I then had Genie made the landing page with browsing moved to an Explore tab. |
 | **OpenAI Codex CLI** | Independent security/correctness review of the guardrail and order code. It found 12 issues; I fixed 10 (atomic cart-version claim against duplicate orders, address snapshot in previews, cancel race, signup crash with no city, comma amounts like "₹10,000", "not Jain" / "ovo-vegetarian" parsing, order-id entropy, timeline after cancel, price sorting). I skipped 2 (concurrent cart writes and first-cart creation from the *same* user at the same instant; Genie already serialises each user with a lock). |
 | **Claude Haiku 5.5 (OpenRouter)** | The runtime model behind Genie and the evals. |
 
 Decisions I made and can defend: code-level policy instead of prompt-only safety; removing `place_order` from the model;
 status as a pure function of time; sanitising injections at seed time *and* making them harmless anyway; measuring evals
-from the database; and treating infeasible requests as "say no honestly".
+from the database; treating infeasible requests as "say no honestly"; and hiding MCP from customers (Genie first,
+developer settings under Profile).

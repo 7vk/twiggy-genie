@@ -3,6 +3,8 @@
 All JSON. Auth: `Authorization: Bearer <token>` (token in localStorage `twiggy.token`). Errors: `{error_code, message, hint?}` or FastAPI `{detail}`.
 Images are same-origin URLs like `/media/dishes/masala-dosa.jpg` (may 404 → show a warm gradient placeholder with the dish initial).
 
+> Web app routing: Genie is the landing page (`#/`); the restaurant feed from `/api/home` is shown on **Explore** (`#/explore`).
+
 ## Types
 ```ts
 type VegType = "veg" | "egg" | "nonveg";

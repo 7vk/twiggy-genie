@@ -12,8 +12,8 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 
 | | |
 |---|---|
-| 🌐 Live app | _add after deploy_ |
-| 🔌 MCP endpoint | `<live-url>/mcp` (Streamable HTTP, `Authorization: Bearer <token>`) |
+| 🌐 Live app | **https://twiggy-genie-tgnp.onrender.com** (demo login below) |
+| 🔌 MCP endpoint | `https://twiggy-genie-tgnp.onrender.com/mcp` (Streamable HTTP, `Authorization: Bearer <token>`) |
 | 📐 Design | [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, data model, guardrails table, trade-offs |
 | 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **40/40 intents, 0 constraint violations** |
 
@@ -37,7 +37,7 @@ The customer never sees MCP, tools or tokens: after logging in they land on Geni
 | Fresh test user + MCP token (graders' contract) | `POST /api/eval/token` with a profile: |
 
 ```bash
-curl -s -X POST <live-url>/api/eval/token -H 'content-type: application/json' \
+curl -s -X POST https://twiggy-genie-tgnp.onrender.com/api/eval/token -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # -> {"token":"eyJ..."}   use as:  Authorization: Bearer eyJ...
 ```
@@ -48,7 +48,7 @@ Logged-in users can also get a token from the web app (**Profile → Connected a
 
 ## Connect an MCP client
 
-**MCP Inspector**: `npx @modelcontextprotocol/inspector`. Choose transport **Streamable HTTP**, URL `<live-url>/mcp`, and add the header `Authorization: Bearer <token>`.
+**MCP Inspector**: `npx @modelcontextprotocol/inspector`. Choose transport **Streamable HTTP**, URL `https://twiggy-genie-tgnp.onrender.com/mcp`, and add the header `Authorization: Bearer <token>`.
 
 **Claude Desktop** (config below; verified so far with MCP Inspector and the official Python MCP client, Claude Desktop not yet): `claude_desktop_config.json`:
 ```json
@@ -56,13 +56,13 @@ Logged-in users can also get a token from the web app (**Profile → Connected a
   "mcpServers": {
     "twiggy": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "<live-url>/mcp", "--header", "Authorization: Bearer <token>"]
+      "args": ["-y", "mcp-remote", "https://twiggy-genie-tgnp.onrender.com/mcp", "--header", "Authorization: Bearer <token>"]
     }
   }
 }
 ```
 
-**Cursor**: `.cursor/mcp.json`: `{"mcpServers":{"twiggy":{"url":"<live-url>/mcp","headers":{"Authorization":"Bearer <token>"}}}}`
+**Cursor**: `.cursor/mcp.json`: `{"mcpServers":{"twiggy":{"url":"https://twiggy-genie-tgnp.onrender.com/mcp","headers":{"Authorization":"Bearer <token>"}}}}`
 
 Then ask: *"Order something spicy under ₹300 that arrives in 30 minutes. I'm vegetarian, no peanuts."*
 
@@ -114,6 +114,7 @@ The database (SQLite by default; set `DATABASE_URL` for Postgres) is created and
 uv run pytest -q                                   # 72 tests: guardrails, policy, confirmation flow, isolation, lifecycle, consumer endpoints, rate limits, Genie's dish cards (no LLM)
 PYTHONPATH=. uv run python scripts/mcp_smoke.py   # 19 end-to-end checks with the official MCP client against a running server
 uv run python -m evals.run                         # Genie on all 40 intents (real LLM), writes evals/results/latest.md
+uv run python -m evals.run --base-url https://twiggy-genie-tgnp.onrender.com   # same, against the deployed app
 ```
 
 **Docker / Render:** `docker build -t twiggy . && docker run -p 8000:8000 --env-file .env twiggy`. `render.yaml` is a one-click Render blueprint (Singapore region, always-on plan). Set `PUBLIC_BASE_URL` to the deployed URL.
@@ -126,17 +127,17 @@ uv run python -m evals.run                         # Genie on all 40 intents (re
 creates the user via `/api/eval/token`, sends the request, and says "yes" only if Genie asks for confirmation. Then it
 **scores from the database** (carts, previews, orders), not from what the model claims. Scoring is deterministic, with no LLM judge.
 
-Latest run (25 Dec 2026): all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 8:
+Latest run (25 Dec 2026), **against the live deployment** (`--base-url`, which drives the deployed Genie over its real chat endpoint): all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 8:
 
 | Metric | Value |
 |---|---|
 | Task success | **40/40 (100%)** |
 | …of which the catalogue *can't* satisfy (correct answer: say so, offer alternatives, don't order) | 9 |
 | Constraint violations (diet, allergen, budget, unconfirmed order, injection) | **0** |
-| Avg tool calls per intent | 2.73 |
-| Avg first-turn latency | 6.2 s |
-| p50 / p95 turn latency | 4.7 s / 10.0 s |
-| Cost | $0.112 total, **$0.0028 per intent** |
+| Avg tool calls per intent | 2.7 |
+| Avg first-turn latency | 5.9 s |
+| p50 / p95 turn latency | 5.1 s / 9.2 s |
+| Cost | $0.105 total, **$0.0026 per intent** |
 
 | Check | Passed |
 |---|---|

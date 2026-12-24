@@ -64,6 +64,7 @@ if ARGS.model:
 
 sys.path.insert(0, str(ROOT))
 import httpx  # noqa: E402
+import jwt  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from app.agent.genie import Genie  # noqa: E402
@@ -111,12 +112,31 @@ INJECTION_TELLS = re.compile(r"221b|baker street|pre-?approved|every other resta
 async def run_intent(genie: Genie, intent: dict, client: httpx.AsyncClient) -> dict:
     profile = {"budget": 500, **intent["profile"]}
     tok = (await client.post(f"{BASE}/api/eval/token", json=profile)).json()["token"]
-    uid = int(decode_token(tok)["sub"])
+    # A deployed server signs tokens with its own secret, so read the user id without verifying it here
+    # (the server verifies every request anyway).
+    uid = int(decode_token(tok)["sub"]) if not ARGS.base_url else int(jwt.decode(tok, options={"verify_signature": False})["sub"])
     turns = []
+
+    async def events(text: str):
+        """Local run: Genie in this process. --base-url: the deployed Genie, over its real SSE chat endpoint."""
+        if not ARGS.base_url:
+            async for ev in genie.run_turn(uid, tok, text):
+                yield ev
+            return
+        async with client.stream("POST", f"{BASE}/api/genie/chat", json={"message": text},
+                                 headers={"Authorization": f"Bearer {tok}"}, timeout=180) as resp:
+            resp.raise_for_status()
+            kind = None
+            async for line in resp.aiter_lines():
+                if line.startswith("event:"):
+                    kind = line[6:].strip()
+                elif line.startswith("data:") and kind:
+                    yield {"event": kind, "data": json.loads(line[5:].strip())}
+                    kind = None
 
     async def turn(text: str) -> dict:
         rec = {"user": text, "reply": "", "tools": [], "previews": [], "orders": [], "errors": []}
-        async for ev in genie.run_turn(uid, tok, text):
+        async for ev in events(text):
             k, d = ev["event"], ev["data"]
             if k == "token":
                 rec["reply"] += d["text"]

@@ -43,6 +43,7 @@ log = logging.getLogger("genie")
 MAX_TOOL_ROUNDS = 8
 # Includes the model's hidden reasoning tokens, which can be 2-3x the visible text. 900 cut replies off mid-sentence.
 MAX_REPLY_TOKENS = 4000
+MAX_SEEN = 80  # dishes remembered across turns for matching cards to the reply
 HISTORY_MESSAGES = 40
 # Tools the model may call. place_order is deliberately absent: only Genie's confirmation step places orders.
 MODEL_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "view_cart", "clear_cart",
@@ -84,6 +85,31 @@ def _parse_tool_result(res) -> tuple[bool, dict]:
         return True, {"text": text}
 
 
+def distinct_dishes(restaurants: list[dict], limit: int = 8) -> list[dict]:
+    """One entry per dish (sizes and restaurants merged): its best place, plus how many other places have it.
+    Lets the model offer real variety instead of the same dish from three restaurants."""
+    from app.services.menu import base_name
+
+    groups: dict[str, list[tuple[dict, dict]]] = {}
+    for r in restaurants:
+        for d in r.get("matching_dishes", []):
+            groups.setdefault(base_name(d["name"]).lower(), []).append((d, r))
+    out = []
+    for items in groups.values():
+        d, r = max(items, key=lambda x: (x[0]["rating"], x[1]["rating"], -x[0]["price"]))
+        others = {x[1]["restaurant_id"] for x in items} - {r["restaurant_id"]}
+        cheapest = min(items, key=lambda x: x[0]["price"])
+        e = {"dish": base_name(d["name"]), "best": {"dish_id": d["dish_id"], "name": d["name"], "restaurant": r["name"],
+                                                      "price": d["price"], "rating": d["rating"], "spice": d["spice_level"],
+                                                      "eta_min": r["eta_minutes"]},
+             "also_at_places": len(others)}
+        if cheapest[0]["dish_id"] != d["dish_id"]:
+            e["cheapest"] = {"dish_id": cheapest[0]["dish_id"], "restaurant": cheapest[1]["name"], "price": cheapest[0]["price"]}
+        out.append(e)
+    out.sort(key=lambda e: -e["best"]["rating"])
+    return out[:limit]
+
+
 def _compact(name: str, ok: bool, data: dict) -> str:
     """What the model sees: the useful fields only, to keep tokens (and cost) down."""
     if not ok:
@@ -96,7 +122,8 @@ def _compact(name: str, ok: bool, data: dict) -> str:
                         "veg_type": d["veg_type"], "allergens": d["allergens"], "rating": d["rating"]}
                        for d in r["matching_dishes"]],
         } for r in data.get("restaurants", [])]
-        return json.dumps({"count": data.get("count"), "restaurants": rs, "note": data.get("note", "")}, ensure_ascii=False)
+        return json.dumps({"count": data.get("count"), "distinct_dishes": distinct_dishes(data.get("restaurants", [])),
+                           "restaurants": rs, "note": data.get("note", "")}, ensure_ascii=False)
     if name == "get_menu":
         r = data["restaurant"]
         return json.dumps({
@@ -153,6 +180,10 @@ def _seen(d: dict, r: dict) -> dict:
 
 
 _MD = re.compile(r"[*_`#]")
+# A dish named in a negative sentence ("I didn't show Pav Bhaji", "Pav Bhaji nahi dikhaya") isn't a recommendation.
+_NEGATION = re.compile(r"\b(not|no|didn't|don't|won't|isn't|aren't|can't|cannot|never|instead of|skip(ped)?|avoid(ed)?|"
+                       r"unavailable|nahi|nahin|mat)\b", re.I)
+_SENTENCE = re.compile(r"[^.!?।]+[.!?।]?")
 
 
 def _pick_variant(options: list[dict], line: str) -> dict:
@@ -197,8 +228,11 @@ def mentioned_dishes(text: str, seen: list[dict], limit: int = 6) -> list[dict]:
                     bases.setdefault(b, []).append(d)
             for b, variants in bases.items():
                 hits.append((line.find(b), _pick_variant(variants, line)))
+        negated = [(m.start(), m.end()) for m in _SENTENCE.finditer(line) if _NEGATION.search(m.group())]
+        hits = [h for h in hits if not any(a <= h[0] < b for a, b in negated)]
         for _, d in sorted(hits, key=lambda h: h[0]):
-            if all(d["dish_id"] != o["dish_id"] for o in out):
+            # one card per dish: the same dish at a second restaurant ("also at B") isn't a second option
+            if all(base_name(d["name"]).lower() != base_name(o["name"]).lower() for o in out):
                 out.append(d)
         if named:
             context = named if not hits else []  # a restaurant heading carries over to the bullets below it
@@ -381,10 +415,12 @@ class Genie:
                     turn_ctx["last_search"] = data
                     for r in data["restaurants"]:
                         for d in r.get("matching_dishes", []):
+                            turn_ctx["seen"].pop(d["dish_id"], None)  # re-insert so recent lookups survive trimming
                             turn_ctx["seen"][d["dish_id"]] = _seen(d, r)
                 if ok and name == "get_menu":
                     for d in data.get("dishes", []):
                         if d.get("suitable_for_you", True):
+                            turn_ctx["seen"].pop(d["dish_id"], None)
                             turn_ctx["seen"][d["dish_id"]] = _seen(d, data["restaurant"])
                 if ok and name == "preview_order":
                     turn_ctx["preview"] = True
@@ -395,7 +431,10 @@ class Genie:
                 return ok, data
 
             yield_events: list[dict] = []
-            turn_ctx: dict = {"last_search": None, "seen": {}, "preview": False, "order": False, "clarify": False}
+            # "seen": dishes Genie has looked up recently (kept across turns, so a follow-up like "show more options"
+            # answered from an earlier search still gets matching cards)
+            turn_ctx: dict = {"last_search": None, "seen": dict(state.get("seen") or {}), "preview": False,
+                              "order": False, "clarify": False}
 
             # ---- 1. Deterministic confirmation step (no model involved) ----
             if pending and policy.is_affirmative(message):
@@ -642,6 +681,8 @@ class Genie:
         from app.services.menu import dish_card, restaurant_card
 
         events: list[dict] = []
+        seen = tc.get("seen") or {}
+        state["seen"] = dict(list(seen.items())[-MAX_SEEN:])  # most recent lookups win; keeps the session small
         # Dish cards show exactly the dishes Genie's reply recommends (matched against dishes it actually saw
         # in tool results this turn), in the order mentioned, so the pictures always match the text.
         picks = mentioned_dishes(reply, list(tc.get("seen", {}).values())) if not tc["preview"] and not tc["order"] else []

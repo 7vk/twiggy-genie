@@ -31,8 +31,13 @@ Other options:
 
 def test_cards_follow_the_reply_in_order():
     ids = [x["dish_id"] for x in mentioned_dishes(REPLY, SEEN)]
-    # D4 not D5: the variant is resolved by the price on the line; D1/D7 were never recommended
-    assert ids == ["D3", "D4", "D6", "D2"]
+    # D1/D7 were never recommended; Kadai Paneer at two more places is the same dish, so it gets one card
+    assert ids == ["D3", "D2"]
+
+
+def test_variant_resolved_by_price_on_the_line():
+    reply = "- Kadai Paneer at Dosa Junction 97, ₹228, about 57 min"
+    assert [x["dish_id"] for x in mentioned_dishes(reply, SEEN)] == ["D4"]  # not the ₹300 Large
 
 
 def test_restaurant_heading_with_bullets():
@@ -52,3 +57,37 @@ def test_duplicate_names_give_one_card():
             d("C3", "Chettinad Chicken", 286, "R1", "Chaat Hub 1")]
     reply = "1. **Chettinad Chicken (Special)** at Chaat Hub 1: ₹343, very spicy"
     assert [x["dish_id"] for x in mentioned_dishes(reply, seen)] == ["C1"]
+
+
+def test_same_dish_elsewhere_is_one_card():
+    seen = [d("S1", "Schezwan Fried Rice", 228, "R19", "Royal Co 19"),
+            d("S2", "Schezwan Fried Rice (Large)", 286, "R31", "Biryani Express 31")]
+    reply = "- **Schezwan Fried Rice** at Royal Co 19, ₹228\n- **Schezwan Fried Rice (Large)** at Biryani Express 31, ₹286"
+    assert [x["dish_id"] for x in mentioned_dishes(reply, seen)] == ["S1"]
+
+
+def test_distinct_dishes_merges_same_dish_across_restaurants():
+    from app.agent.genie import distinct_dishes
+
+    def dish(i, name, price, rating, spice=5):
+        return {"dish_id": i, "name": name, "price": price, "rating": rating, "spice_level": spice}
+
+    rests = [
+        {"restaurant_id": "A", "name": "Royal Co 19", "rating": 4.0, "eta_minutes": 35,
+         "matching_dishes": [dish("S1", "Schezwan Fried Rice", 228, 4.4), dish("V1", "Vada Pav", 80, 4.2)]},
+        {"restaurant_id": "B", "name": "Grill Co 43", "rating": 4.3, "eta_minutes": 50,
+         "matching_dishes": [dish("S2", "Schezwan Fried Rice (Large)", 286, 4.5)]},
+    ]
+    out = {e["dish"]: e for e in distinct_dishes(rests)}
+    assert set(out) == {"Schezwan Fried Rice", "Vada Pav"}
+    s = out["Schezwan Fried Rice"]
+    assert s["best"]["dish_id"] == "S2" and s["also_at_places"] == 1 and s["cheapest"]["dish_id"] == "S1"
+
+
+def test_dish_in_negative_sentence_gets_no_card():
+    seen = [d("P1", "Pav Bhaji (Special)", 138, "R109", "Urban Junction 109"),
+            d("P2", "Dabeli (Large)", 92, "R109", "Urban Junction 109")]
+    reply = "Dabeli Urban Junction 109 se ₹92 mein milta hai. Pav Bhaji maine isliye nahi dikhaya kyunki wo gravy-type hai."
+    assert [x["dish_id"] for x in mentioned_dishes(reply, seen)] == ["P2"]
+    reply_en = "Dabeli (Large) at Urban Junction 109, ₹92. I didn't include Pav Bhaji since it's a curry."
+    assert [x["dish_id"] for x in mentioned_dishes(reply_en, seen)] == ["P2"]

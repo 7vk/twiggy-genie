@@ -1,9 +1,12 @@
-# Render blueprint: New + > Blueprint > pick this repo. Set OPENROUTER_API_KEY (and optionally DATABASE_URL) in the dashboard.
+# Render blueprint: New + > Blueprint > pick this repo. Set OPENROUTER_API_KEY and DATABASE_URL in the dashboard.
+# Region singapore = same AWS region as the Neon database (ap-southeast-1): ~1 ms per query instead of ~200 ms.
+# Plan starter = always on (the free plan sleeps after 15 idle minutes and wakes slowly, which can fail graders' tests).
 services:
   - type: web
     name: twiggy-genie
     runtime: docker
-    plan: free
+    region: singapore
+    plan: starter
     healthCheckPath: /healthz
     envVars:
       - key: OPENROUTER_API_KEY
@@ -13,4 +16,4 @@ services:
       - key: PUBLIC_BASE_URL
         sync: false   # e.g. https://twiggy-genie.onrender.com
       - key: DATABASE_URL
-        sync: false   # Neon/Supabase postgres URL; leave empty to use SQLite (resets on redeploy)
+        sync: false   # Neon Postgres URL (pooled). Without it the app falls back to SQLite, which resets on every redeploy

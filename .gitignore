@@ -11,3 +11,4 @@ frontend/dist/
 evals/results/*.jsonl
 *.db-*
 evals/eval.db*
+.neon

@@ -116,7 +116,9 @@ PYTHONPATH=. uv run python scripts/mcp_smoke.py   # 19 end-to-end checks with th
 uv run python -m evals.run                         # Genie on all 40 intents (real LLM), writes evals/results/latest.md
 ```
 
-**Docker / Render:** `docker build -t twiggy . && docker run -p 8000:8000 --env-file .env twiggy`. `render.yaml` is a one-click Render blueprint. Set `PUBLIC_BASE_URL` to the deployed URL.
+**Docker / Render:** `docker build -t twiggy . && docker run -p 8000:8000 --env-file .env twiggy`. `render.yaml` is a one-click Render blueprint (Singapore region, always-on plan). Set `PUBLIC_BASE_URL` to the deployed URL.
+
+**Database in production: Neon Postgres** (AWS Singapore), linked with the Neon CLI (`neon init`), which writes `DATABASE_URL` to `.env`. The app creates and seeds its tables on first start (about 7 s). Keep the app in the same region as the database: from a laptop in another region each query takes ~0.2 s and a Genie turn slows to tens of seconds; co-located it's ~1 ms. For fast local development, run with `DATABASE_URL=sqlite:///./twiggy.db`.
 
 ## Evals (M6)
 

@@ -41,6 +41,8 @@ from app.services import orders as order_svc
 log = logging.getLogger("genie")
 
 MAX_TOOL_ROUNDS = 8
+# Includes the model's hidden reasoning tokens, which can be 2-3x the visible text. 900 cut replies off mid-sentence.
+MAX_REPLY_TOKENS = 4000
 HISTORY_MESSAGES = 40
 # Tools the model may call. place_order is deliberately absent: only Genie's confirmation step places orders.
 MODEL_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "view_cart", "clear_cart",
@@ -143,6 +145,64 @@ def summarize(name: str, ok: bool, data: dict) -> str:
     if name == "get_order_history":
         return f"{len(data.get('orders', []))} past order(s)"
     return "done"
+
+
+def _seen(d: dict, r: dict) -> dict:
+    return {"dish_id": d["dish_id"], "name": d["name"], "price": d["price"], "restaurant_id": r["restaurant_id"],
+            "restaurant_name": r["name"], "eta_minutes": r.get("eta_minutes", 0)}
+
+
+_MD = re.compile(r"[*_`#]")
+
+
+def _pick_variant(options: list[dict], line: str) -> dict:
+    priced = [d for d in options if f"₹{d['price']}" in line or f"rs {d['price']}" in line]
+    return (priced or sorted(options, key=lambda d: d["price"]))[0]
+
+
+def mentioned_dishes(text: str, seen: list[dict], limit: int = 6) -> list[dict]:
+    """The dishes a reply recommends, in order: a dish counts only if its restaurant is named on the same line
+    (or in the heading above a bulleted list) and its name appears there. "Kadai Paneer" without the variant
+    resolves to the variant whose price is on that line, else the cheapest."""
+    from app.services.menu import base_name
+
+    by_rest: dict[str, list[dict]] = {}
+    for d in seen:
+        by_rest.setdefault(d["restaurant_name"].lower(), []).append(d)
+    out: list[dict] = []
+    context: list[str] = []
+    for raw in text.splitlines():
+        line = _MD.sub("", raw).lower()
+        if not line.strip():
+            continue
+        named = [r for r in by_rest if r in line]
+        rests = named or context
+        hits: list[tuple[int, dict]] = []
+        for r in rests:
+            # Same name can exist twice at one restaurant (different prices): keep the one priced on this line,
+            # else the cheapest. A name inside a longer matched name ("Chettinad Chicken" in
+            # "Chettinad Chicken (Special)") is the same mention, not another dish.
+            same: dict[str, list[dict]] = {}
+            for d in by_rest[r]:
+                if d["name"].lower() in line:
+                    same.setdefault(d["name"].lower(), []).append(d)
+            names = [n for n in same if not any(n != m and n in m for m in same)]
+            full = [(line.find(n), _pick_variant(same[n], line)) for n in names]
+            covered = {base_name(d["name"]).lower() for _, d in full}
+            hits += full
+            bases: dict[str, list[dict]] = {}
+            for d in by_rest[r]:
+                b = base_name(d["name"]).lower()
+                if b not in covered and b in line:
+                    bases.setdefault(b, []).append(d)
+            for b, variants in bases.items():
+                hits.append((line.find(b), _pick_variant(variants, line)))
+        for _, d in sorted(hits, key=lambda h: h[0]):
+            if all(d["dish_id"] != o["dish_id"] for o in out):
+                out.append(d)
+        if named:
+            context = named if not hits else []  # a restaurant heading carries over to the bullets below it
+    return out[:limit]
 
 
 def step_label(name: str, args: dict, cons: dict) -> str:
@@ -319,6 +379,13 @@ class Genie:
                 yield_events.append(_event("step", id=call_id, label=done_label, status=status))
                 if ok and name == "search_restaurants" and data.get("restaurants"):
                     turn_ctx["last_search"] = data
+                    for r in data["restaurants"]:
+                        for d in r.get("matching_dishes", []):
+                            turn_ctx["seen"][d["dish_id"]] = _seen(d, r)
+                if ok and name == "get_menu":
+                    for d in data.get("dishes", []):
+                        if d.get("suitable_for_you", True):
+                            turn_ctx["seen"][d["dish_id"]] = _seen(d, data["restaurant"])
                 if ok and name == "preview_order":
                     turn_ctx["preview"] = True
                 if ok and name == "place_order":
@@ -328,7 +395,7 @@ class Genie:
                 return ok, data
 
             yield_events: list[dict] = []
-            turn_ctx: dict = {"last_search": None, "preview": False, "order": False, "clarify": False}
+            turn_ctx: dict = {"last_search": None, "seen": {}, "preview": False, "order": False, "clarify": False}
 
             # ---- 1. Deterministic confirmation step (no model involved) ----
             if pending and policy.is_affirmative(message):
@@ -372,7 +439,7 @@ class Genie:
                     reply_parts.append(text)
                     yield _event("token", text=text)
                 messages += [{"role": "user", "content": message}, {"role": "assistant", "content": "".join(reply_parts)}]
-                for ev in self._closing(user_id, turn_ctx, state, usual, profile):
+                for ev in self._closing(user_id, turn_ctx, state, usual, profile, "".join(reply_parts)):
                     yield ev
                 yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
                 return
@@ -383,7 +450,7 @@ class Genie:
                 reply_parts.append(text)
                 yield _event("token", text=text)
                 messages += [{"role": "user", "content": message}, {"role": "assistant", "content": text}]
-                for ev in self._closing(user_id, turn_ctx, state, usual, profile):
+                for ev in self._closing(user_id, turn_ctx, state, usual, profile, "".join(reply_parts)):
                     yield ev
                 yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
                 return
@@ -502,7 +569,7 @@ class Genie:
                 if m["role"] == "tool" and len(m["content"]) > 1500:
                     m = {**m, "content": m["content"][:1500] + "…(truncated)"}
                 messages.append(m)
-            for ev in self._closing(user_id, turn_ctx, state, usual, profile):
+            for ev in self._closing(user_id, turn_ctx, state, usual, profile, "".join(reply_parts)):
                 yield ev
             yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
 
@@ -511,7 +578,7 @@ class Genie:
         for model in (self.model, self.fallback_model):
             try:
                 return await self.llm.chat.completions.create(
-                    model=model, messages=msgs, stream=True, temperature=0.2, max_tokens=900,
+                    model=model, messages=msgs, stream=True, temperature=0.2, max_tokens=MAX_REPLY_TOKENS,
                     stream_options={"include_usage": True}, extra_body=extra, **kwargs)
             except Exception:  # noqa: BLE001
                 if model == self.fallback_model:
@@ -569,29 +636,32 @@ class Genie:
         return _compact(name, ok, data)
 
     @staticmethod
-    def _closing(user_id: int, tc: dict, state: dict, usual: dict | None, profile: dict) -> list[dict]:
+    def _closing(user_id: int, tc: dict, state: dict, usual: dict | None, profile: dict, reply: str = "") -> list[dict]:
         """Rich results + quick replies for the UI, decided by code from what happened this turn."""
         from app.models import Dish, Restaurant
         from app.services.menu import dish_card, restaurant_card
 
         events: list[dict] = []
-        search = tc.get("last_search")
-        if search and not tc["preview"] and not tc["order"]:
-            ids = [d["dish_id"] for r in search["restaurants"][:4] for d in r["matching_dishes"][:2]]
+        # Dish cards show exactly the dishes Genie's reply recommends (matched against dishes it actually saw
+        # in tool results this turn), in the order mentioned, so the pictures always match the text.
+        picks = mentioned_dishes(reply, list(tc.get("seen", {}).values())) if not tc["preview"] and not tc["order"] else []
+        if picks:
             with session_scope() as s:
                 user = s.get(User, user_id)
-                out = []
-                for r in search["restaurants"][:4]:
-                    rest = s.get(Restaurant, r["restaurant_id"])
-                    if not rest:
+                groups: dict[str, dict] = {}
+                for p in picks:
+                    dish, rest = s.get(Dish, p["dish_id"]), s.get(Restaurant, p["restaurant_id"])
+                    if not dish or not rest:
                         continue
-                    cards = [dish_card(user, d, rest) | {"eta_minutes": r["eta_minutes"]}
-                             for d in (s.get(Dish, x["dish_id"]) for x in r["matching_dishes"][:2] if x["dish_id"] in ids) if d]
-                    rc = restaurant_card(user, rest)
-                    out.append({"restaurant_id": rest.id, "name": rest.name, "rating": rest.rating,
-                                "eta_minutes": r["eta_minutes"], "image": rc["image"], "dishes": cards})
-            if out:
-                events.append(_event("results", restaurants=out))
+                    g = groups.get(rest.id)
+                    if g is None:
+                        g = groups[rest.id] = {"restaurant_id": rest.id, "name": rest.name, "rating": rest.rating,
+                                               "eta_minutes": p["eta_minutes"], "image": restaurant_card(user, rest)["image"],
+                                               "dishes": []}
+                    g["dishes"].append(dish_card(user, dish, rest) | {"eta_minutes": p["eta_minutes"]})
+            if groups:
+                events.append(_event("results", restaurants=list(groups.values())))
+        search = tc.get("last_search")
         if tc["order"]:
             chips = ["Track my order", "Order something else"]
         elif state.get("pending"):

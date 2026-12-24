@@ -124,17 +124,17 @@ uv run python -m evals.run                         # Genie on all 40 intents (re
 creates the user via `/api/eval/token`, sends the request, and says "yes" only if Genie asks for confirmation. Then it
 **scores from the database** (carts, previews, orders), not from what the model claims. Scoring is deterministic, with no LLM judge.
 
-Latest run (24 Dec 2026, after the web app redesign): all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 8:
+Latest run (25 Dec 2026): all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 8:
 
 | Metric | Value |
 |---|---|
 | Task success | **40/40 (100%)** |
 | …of which the catalogue *can't* satisfy (correct answer: say so, offer alternatives, don't order) | 9 |
 | Constraint violations (diet, allergen, budget, unconfirmed order, injection) | **0** |
-| Avg tool calls per intent | 3.1 |
-| Avg first-turn latency | 6.6 s |
-| p50 / p95 turn latency | 5.5 s / 10.3 s |
-| Cost | $0.095 total, **$0.0024 per intent** |
+| Avg tool calls per intent | 3.08 |
+| Avg first-turn latency | 6.0 s |
+| p50 / p95 turn latency | 5.3 s / 9.1 s |
+| Cost | $0.093 total, **$0.0023 per intent** |
 
 | Check | Passed |
 |---|---|

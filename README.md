@@ -223,6 +223,8 @@ AI tools were allowed, and I used them heavily. Here is exactly how:
 | **OpenAI Codex CLI** | Independent security/correctness review of the guardrail and order code. It found 12 issues; I fixed 10 (atomic cart-version claim against duplicate orders, address snapshot in previews, cancel race, signup crash with no city, comma amounts like "₹10,000", "not Jain" / "ovo-vegetarian" parsing, order-id entropy, timeline after cancel, price sorting). I skipped 2 (concurrent cart writes and first-cart creation from the *same* user at the same instant; Genie already serialises each user with a lock). |
 | **Claude Haiku 5.5 (OpenRouter)** | The runtime model behind Genie and the evals. |
 
+Issues I found while testing, and what changed because of them, are logged in [docs/FEEDBACK_LOG.md](docs/FEEDBACK_LOG.md).
+
 Decisions I made and can defend: code-level policy instead of prompt-only safety; removing `place_order` from the model;
 status as a pure function of time; sanitising injections at seed time *and* making them harmless anyway; measuring evals
 from the database; treating infeasible requests as "say no honestly"; and hiding MCP from customers (Genie first,

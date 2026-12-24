@@ -6,7 +6,6 @@ import { Img, Spinner, VegMark } from "../components/bits";
 import { etaRange, friendlyWarning, rupees, seconds, toolLabel } from "../format";
 import { Markdown } from "../markdown";
 import { navigate } from "../router";
-import { useStore } from "../store";
 import type { ChatMessage, GenieResultGroup, Order, Preview, StepState, ToolCallState } from "../types";
 
 export function GenieMessage({ m, isLast, busy, onSend, onChange }: {
@@ -198,7 +197,6 @@ function PreviewCard({ p, active, onSend, onChange }: { p: Preview; active: bool
 }
 
 function OrderCard({ o }: { o: Order }) {
-  const { closeGenie } = useStore();
   return (
     <div className="gorder">
       <div className="confetti" aria-hidden>{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ ["--i" as string]: i }} />)}</div>
@@ -210,7 +208,6 @@ function OrderCard({ o }: { o: Order }) {
         className="btn btn-primary btn-block"
         onClick={() => {
           navigate(`/track/${encodeURIComponent(o.order_id)}`);
-          if (window.innerWidth < 900) closeGenie();
         }}
       >
         Track order

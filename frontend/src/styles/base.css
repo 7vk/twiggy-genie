@@ -13,7 +13,6 @@ body {
   text-rendering: optimizeLegibility;
 }
 body.genie-locked { overflow: hidden; }
-@media (min-width: 1280px) { body.genie-locked { overflow: auto; } }
 h1, h2, h3, h4 { margin: 0; line-height: 1.2; letter-spacing: -.02em; font-weight: 800; }
 p { margin: 0; }
 a { color: inherit; text-decoration: none; }

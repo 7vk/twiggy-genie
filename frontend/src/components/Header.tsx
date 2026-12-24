@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { firstName } from "../format";
 import { href, navigate, type Route } from "../router";
 import { useStore } from "../store";
-import { CartIcon, ChevronDown, HomeIcon, LogoutIcon, PinIcon, ReceiptIcon, SearchIcon, SparkleIcon, UserIcon } from "./Icons";
+import { CartIcon, ChevronDown, CompassIcon, LogoutIcon, PinIcon, ReceiptIcon, SearchIcon, SparkleIcon, UserIcon } from "./Icons";
 import { Logo } from "./Logo";
 
+const EXPLORE = new Set<Route["name"]>(["explore", "search", "restaurant"]);
+
 export function Header({ route }: { route: Route }) {
-  const { user, cart, openGenie, signOut } = useStore();
+  const { user, cart, signOut } = useStore();
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState(route.name === "search" ? route.params.get("q") ?? "" : "");
@@ -38,7 +40,7 @@ export function Header({ route }: { route: Route }) {
   return (
     <header className="hdr">
       <div className="hdr-inner">
-        <a href={href("/")} className="hdr-logo" aria-label="Twiggy home">
+        <a href={href("/")} className="hdr-logo" aria-label="Twiggy, back to Genie">
           <Logo />
         </a>
         <button type="button" className="hdr-loc" onClick={() => navigate("/profile")} aria-label="Change delivery address">
@@ -70,10 +72,14 @@ export function Header({ route }: { route: Route }) {
         </form>
 
         <nav className="hdr-actions" aria-label="Main">
-          <button type="button" className="btn-genie" onClick={() => openGenie()}>
+          <a href={href("/")} className={`btn-genie ${route.name === "genie" ? "is-active" : ""}`} aria-current={route.name === "genie" ? "page" : undefined}>
             <SparkleIcon size={18} />
-            <span>Ask Genie</span>
-          </button>
+            <span>Genie</span>
+          </a>
+          <a href={href("/explore")} className={`hdr-link ${EXPLORE.has(route.name) ? "is-active" : ""}`}>
+            <CompassIcon size={20} />
+            <span>Explore</span>
+          </a>
           <a href={href("/orders")} className={`hdr-link ${route.name === "orders" ? "is-active" : ""}`}>
             <ReceiptIcon size={20} />
             <span>Orders</span>
@@ -108,21 +114,20 @@ export function Header({ route }: { route: Route }) {
 }
 
 export function BottomNav({ route }: { route: Route }) {
-  const { openGenie, genieOpen } = useStore();
-  const item = (name: string, to: string, label: string, Icon: typeof HomeIcon) => (
-    <a href={href(to)} className={`bnav-item ${route.name === name && !genieOpen ? "is-active" : ""}`}>
+  const item = (name: string, to: string, label: string, Icon: typeof CompassIcon) => (
+    <a href={href(to)} className={`bnav-item ${route.name === name ? "is-active" : ""}`}>
       <Icon size={22} />
       <span>{label}</span>
     </a>
   );
   return (
     <nav className="bnav" aria-label="Primary">
-      {item("home", "/", "Home", HomeIcon)}
+      {item("explore", "/explore", "Explore", CompassIcon)}
       {item("search", "/search", "Search", SearchIcon)}
-      <button type="button" className={`bnav-item bnav-genie ${genieOpen ? "is-active" : ""}`} onClick={() => openGenie()}>
+      <a href={href("/")} className={`bnav-item bnav-genie ${route.name === "genie" ? "is-active" : ""}`}>
         <span className="bnav-genie-orb"><SparkleIcon size={22} /></span>
         <span>Genie</span>
-      </button>
+      </a>
       {item("orders", "/orders", "Orders", ReceiptIcon)}
       {item("profile", "/profile", "Profile", UserIcon)}
     </nav>

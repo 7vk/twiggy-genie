@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, errorMessage, getToken, setToken, setUnauthorizedHandler } from "./api";
+import { navigate } from "./router";
 import type { Cart, DishCard, Profile } from "./types";
 
 export interface Toast {
@@ -32,9 +33,7 @@ interface Store {
   replacePrompt: ReplacePrompt | null;
   resolveReplace: (ok: boolean) => void;
 
-  genieOpen: boolean;
   openGenie: (message?: string) => void;
-  closeGenie: () => void;
   genieQueue: string | null;
   clearGenieQueue: () => void;
 
@@ -58,7 +57,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [busyDish, setBusyDish] = useState<string | null>(null);
   const [replacePrompt, setReplacePrompt] = useState<ReplacePrompt | null>(null);
   const replaceResolver = useRef<((ok: boolean) => void) | null>(null);
-  const [genieOpen, setGenieOpen] = useState(false);
   const [genieQueue, setGenieQueue] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -77,7 +75,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(null);
     setCart(null);
-    setGenieOpen(false);
+    navigate("/", { replace: true }); // next login lands on Genie
     location.hash = "#/";
   }, []);
 
@@ -179,22 +177,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setReplacePrompt(null);
   }, []);
 
+  // Genie is the landing page: "ask Genie" anywhere queues the message and goes there.
   const openGenie = useCallback((message?: string) => {
     if (message) setGenieQueue(message);
-    setGenieOpen(true);
+    navigate("/");
   }, []);
-  const closeGenie = useCallback(() => setGenieOpen(false), []);
   const clearGenieQueue = useCallback(() => setGenieQueue(null), []);
 
   const value = useMemo<Store>(
     () => ({
       user, booting, signIn, signOut, setUser,
       cart, setCart, refreshCart, qtyOf, add, setQty, busyDish, replacePrompt, resolveReplace,
-      genieOpen, openGenie, closeGenie, genieQueue, clearGenieQueue,
+      openGenie, genieQueue, clearGenieQueue,
       toasts, toast, dismissToast,
     }),
     [user, booting, signIn, signOut, cart, refreshCart, qtyOf, add, setQty, busyDish, replacePrompt, resolveReplace,
-      genieOpen, openGenie, closeGenie, genieQueue, clearGenieQueue, toasts, toast, dismissToast],
+      openGenie, genieQueue, clearGenieQueue, toasts, toast, dismissToast],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

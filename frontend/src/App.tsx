@@ -30,14 +30,17 @@ function Page({ route }: { route: Route }) {
       return <OrdersPage />;
     case "profile":
       return <ProfilePage />;
-    default:
+    case "explore":
       return <HomePage />;
+    default:
+      return null; // "genie": the always-mounted Genie page below
   }
 }
 
 function Shell() {
-  const { user, booting, replacePrompt, resolveReplace, genieOpen } = useStore();
   const route = useRoute();
+  const { user, booting, replacePrompt, resolveReplace } = useStore();
+  const onGenie = route.name === "genie";
 
   useEffect(() => {
     if (route.name !== "search") window.scrollTo({ top: 0 });
@@ -55,12 +58,12 @@ function Shell() {
   return (
     <div className="app">
       <Header route={route} />
-      <main className="main" key={route.name === "restaurant" || route.name === "track" ? `${route.name}-${route.id}` : route.name}>
+      {!onGenie && <main className="main" key={route.name === "restaurant" || route.name === "track" ? `${route.name}-${route.id}` : route.name}>
         <Page route={route} />
-      </main>
-      <CartBar hidden={genieOpen || !(route.name === "home" || route.name === "search" || route.name === "restaurant")} />
+      </main>}
+      <CartBar hidden={!(route.name === "explore" || route.name === "search" || route.name === "restaurant")} />
       <BottomNav route={route} />
-      <GenieDrawer />
+      <GenieDrawer active={onGenie} />
       <Toasts />
       <Modal
         open={!!replacePrompt}

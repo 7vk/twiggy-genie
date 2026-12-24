@@ -31,7 +31,7 @@ export function OrdersPage() {
           <div className="empty-art"><ReceiptIcon size={40} /></div>
           <h2>No orders yet</h2>
           <p className="muted">Once you order, you'll find it here to track or reorder.</p>
-          <a className="btn btn-primary" href={href("/")}>Start exploring</a>
+          <a className="btn btn-primary" href={href("/explore")}>Start exploring</a>
         </div>
       )}
       {active.length > 0 && (

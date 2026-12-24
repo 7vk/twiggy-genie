@@ -81,7 +81,7 @@ export function CheckoutPage() {
           <h2>Your cart is empty</h2>
           <p className="muted">Good food is always cooking. Go ahead, order some yummy items from the menu.</p>
           <div className="empty-actions">
-            <a className="btn btn-primary" href={href("/")}>See restaurants near you</a>
+            <a className="btn btn-primary" href={href("/explore")}>See restaurants near you</a>
             <button type="button" className="btn btn-outline" onClick={() => openGenie()}><SparkleIcon size={16} /> Ask Genie</button>
           </div>
         </div>
@@ -94,7 +94,7 @@ export function CheckoutPage() {
 
   return (
     <div className="page checkout">
-      <a className="back-link" href={cart.restaurant_id ? href(`/r/${encodeURIComponent(cart.restaurant_id)}`) : href("/")}>
+      <a className="back-link" href={cart.restaurant_id ? href(`/r/${encodeURIComponent(cart.restaurant_id)}`) : href("/explore")}>
         <ChevronLeft size={18} /> Add more items
       </a>
       <div className="checkout-grid">

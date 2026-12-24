@@ -1,18 +1,23 @@
 /* ===== Genie drawer ===== */
-.genie-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(20, 14, 10, .32); opacity: 0; pointer-events: none; transition: opacity .25s; }
-.genie-scrim.is-open { opacity: 1; pointer-events: auto; }
-@media (min-width: 1280px) { .genie-scrim.is-open { background: rgba(20, 14, 10, .12); } }
+/* Genie is the landing page: fills the screen under the header, chat in a centred column. */
 .genie {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 80; width: var(--genie-w); max-width: 100vw;
-  background: var(--bg); display: flex; flex-direction: column; box-shadow: -20px 0 50px -20px rgba(40, 20, 10, .35);
-  transform: translateX(105%); transition: transform .34s var(--ease); visibility: hidden;
+  position: fixed; top: var(--hdr-h); left: 0; right: 0; bottom: 0; z-index: 30;
+  background: var(--bg); display: none; flex-direction: column;
+  --col: 780px; --pad: max(16px, calc((100% - var(--col)) / 2));
 }
-.genie.is-open { transform: none; visibility: visible; }
-@media (max-width: 700px) {
-  .genie { width: 100vw; transform: translateY(100%); }
-  .genie.is-open { transform: none; }
-}
-
+.genie.is-open { display: flex; animation: fade-in .25s var(--ease); }
+@media (max-width: 900px) { .genie { bottom: calc(64px + env(safe-area-inset-bottom)); } }
+.genie-head, .genie-foot { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
+.genie-scroll { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
+.genie-explore { height: 38px; padding: 0 14px; font-size: 14px; gap: 6px; margin-left: 4px; }
+@media (max-width: 520px) { .genie-explore span { display: none; } .genie-explore { padding: 0 10px; } }
+.genie-page .genie-empty { padding-top: 6vh; }
+@media (max-width: 600px) { .genie-page .genie-empty { padding-top: 22px; } }
+.genie-page .genie-empty h2 { font-size: 30px; }
+.genie-page .genie-empty p { max-width: 480px; font-size: 15.5px; }
+.genie-page .genie-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 620px; }
+@media (max-width: 600px) { .genie-page .genie-starters { grid-template-columns: 1fr; } .genie-page .genie-empty h2 { font-size: 23px; } }
+.btn-genie.is-active { box-shadow: 0 0 0 3px rgba(255, 181, 71, .45); }
 .genie-head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 14px 18px; background: #fff; border-bottom: 1px solid var(--line); }
 .genie-title { flex: 1; display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .genie-title strong { font-size: 17px; letter-spacing: -.02em; }

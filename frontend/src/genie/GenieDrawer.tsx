@@ -1,8 +1,9 @@
-// Genie: the food concierge. Right-side drawer on desktop, full-screen sheet on mobile.
-// Always mounted so the conversation survives closing and navigating.
+// Genie: the food concierge and the app's landing page (#/).
+// Always mounted (hidden on other pages) so a conversation, even one mid-reply, survives navigating away.
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { CloseIcon, MicIcon, RefreshIcon, SendIcon, SpeakerIcon, SpeakerOffIcon } from "../components/Icons";
+import { CompassIcon, MicIcon, RefreshIcon, SendIcon, SpeakerIcon, SpeakerOffIcon } from "../components/Icons";
+import { href } from "../router";
 import { GenieMark } from "../components/Logo";
 import { useGenie } from "../hooks/useGenie";
 import { useSpeechRecognition, useSpeechSynthesis } from "../hooks/useSpeech";
@@ -20,8 +21,8 @@ const STARTERS = [
   "Comfort food, it's raining",
 ];
 
-export function GenieDrawer() {
-  const { genieOpen, closeGenie, genieQueue, clearGenieQueue, setCart, refreshCart, user } = useStore();
+export function GenieDrawer({ active }: { active: boolean }) {
+  const { genieQueue, clearGenieQueue, setCart, refreshCart, user } = useStore();
   const tts = useSpeechSynthesis();
   const ttsRef = useRef(tts);
   ttsRef.current = tts;
@@ -35,7 +36,7 @@ export function GenieDrawer() {
         if (ttsRef.current.enabled && t) ttsRef.current.speak(plainText(t));
       },
     },
-    genieOpen,
+    active,
   );
 
   const [input, setInput] = useState("");
@@ -56,26 +57,18 @@ export function GenieDrawer() {
   const mic = useSpeechRecognition((t) => send(t));
 
   useEffect(() => {
-    if (genieOpen && genieQueue && !genie.streaming && !genie.loadingHistory) {
+    if (active && genieQueue && !genie.streaming && !genie.loadingHistory) {
       send(genieQueue);
       clearGenieQueue();
     }
-  }, [genieOpen, genieQueue, genie.streaming, genie.loadingHistory, send, clearGenieQueue]);
+  }, [active, genieQueue, genie.streaming, genie.loadingHistory, send, clearGenieQueue]);
 
   useEffect(() => {
-    if (genieOpen) window.setTimeout(() => inputRef.current?.focus(), 250);
-  }, [genieOpen]);
-
-  useEffect(() => {
-    if (!genieOpen) return;
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && closeGenie();
-    window.addEventListener("keydown", onKey);
+    if (!active) return;
+    window.setTimeout(() => inputRef.current?.focus(), 150);
     document.body.classList.add("genie-locked");
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.classList.remove("genie-locked");
-    };
-  }, [genieOpen, closeGenie]);
+    return () => document.body.classList.remove("genie-locked");
+  }, [active]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -105,8 +98,7 @@ export function GenieDrawer() {
 
   return (
     <>
-      <div className={`genie-scrim ${genieOpen ? "is-open" : ""}`} onClick={closeGenie} aria-hidden />
-      <aside className={`genie ${genieOpen ? "is-open" : ""}`} aria-label="Genie, your food concierge" aria-hidden={!genieOpen} inert={!genieOpen}>
+      <section className={`genie genie-page ${active ? "is-open" : ""}`} aria-label="Genie, your food concierge" aria-hidden={!active} inert={!active}>
         <header className="genie-head">
           <GenieMark size={38} />
           <div className="genie-title">
@@ -121,9 +113,9 @@ export function GenieDrawer() {
           <button type="button" className="icon-btn" onClick={() => void genie.reset()} aria-label="New chat" title="New chat" disabled={genie.messages.length === 0}>
             <RefreshIcon size={18} />
           </button>
-          <button type="button" className="icon-btn" onClick={closeGenie} aria-label="Close Genie">
-            <CloseIcon size={20} />
-          </button>
+          <a className="btn btn-outline genie-explore" href={href("/explore")}>
+            <CompassIcon size={17} /> <span>Explore restaurants</span>
+          </a>
         </header>
 
         <div className="genie-scroll" ref={scrollRef} onScroll={onScroll}>
@@ -185,7 +177,7 @@ export function GenieDrawer() {
           </div>
           <p className="genie-fine">Genie double-checks allergies and always asks before ordering.</p>
         </footer>
-      </aside>
+      </section>
     </>
   );
 }

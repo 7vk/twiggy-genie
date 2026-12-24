@@ -1,9 +1,10 @@
-// Tiny hash router: #/ , #/search?q= , #/r/<id> , #/checkout , #/track/<id> , #/orders , #/profile , #/browse?cuisine=
+// Tiny hash router: #/ (Genie, the landing page) , #/explore , #/search?q= , #/r/<id> , #/checkout , #/track/<id> , #/orders , #/profile , #/browse?cuisine=
 
 import { useEffect, useState } from "react";
 
 export type Route =
-  | { name: "home"; params: URLSearchParams }
+  | { name: "genie"; params: URLSearchParams }
+  | { name: "explore"; params: URLSearchParams }
   | { name: "search"; params: URLSearchParams }
   | { name: "restaurant"; id: string; params: URLSearchParams }
   | { name: "checkout"; params: URLSearchParams }
@@ -17,6 +18,8 @@ export function parseHash(hash: string): Route {
   const params = new URLSearchParams(query);
   const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
   switch (seg[0]) {
+    case "explore":
+      return { name: "explore", params };
     case "search":
       return { name: "search", params };
     case "r":
@@ -32,7 +35,7 @@ export function parseHash(hash: string): Route {
     case "profile":
       return { name: "profile", params };
   }
-  return { name: "home", params };
+  return { name: "genie", params };
 }
 
 export function navigate(to: string, opts: { replace?: boolean } = {}): void {

@@ -17,13 +17,15 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 | 📐 Design | [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, data model, guardrails table, trade-offs |
 | 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **40/40 intents, 0 constraint violations** |
 
-| Home | Menu: dishes you can't eat are explained and locked |
+| Genie: the landing page after login | Genie: bill preview, waits for your yes |
 |---|---|
-| ![Home feed with Genie prompt, order-again card and cuisines](docs/home.png) | ![Restaurant menu: peanut dish dimmed with "Contains peanut · not for you"](docs/menu-allergen.png) |
-| **Genie: bill preview, waits for your yes** | **Live tracking** |
-| ![Genie drawer with confirmation card, countdown and quick replies](docs/genie-preview.png) | ![Order tracking with rider, route and timeline](docs/genie-order-tracking.png) |
+| ![Genie landing page with suggested requests](docs/genie-home.png) | ![Genie with confirmation card, countdown and quick replies](docs/genie-preview.png) |
+| **Explore: browse restaurants and cuisines** | **Menu: dishes you can't eat are explained and locked** |
+| ![Explore feed with order-again card and cuisines](docs/home.png) | ![Restaurant menu: peanut dish dimmed with "Contains peanut · not for you"](docs/menu-allergen.png) |
+| **Live tracking** | **Mobile** |
+| ![Order tracking with rider, route and timeline](docs/genie-order-tracking.png) | <img src="docs/genie-mobile.png" width="260" alt="Genie on mobile with bottom navigation"> |
 
-The customer never sees MCP, tools or tokens: they browse like any food app, or tell Genie what they want. The developer surface (MCP endpoint, access key) lives under **Profile → Connected apps**.
+The customer never sees MCP, tools or tokens: after logging in they land on Genie and just say what they want; **Explore** is there for browsing restaurants like any food app. The developer surface (MCP endpoint, access key) lives under **Profile → Connected apps**.
 
 ---
 

@@ -31,7 +31,8 @@ from mcp import Client
 from openai import AsyncOpenAI
 
 from app.agent import policy
-from app.agent.prompts import PROFILE_CHANGED_NOTE, CLARIFY_NOTE, NO_MORE_CLARIFY_NOTE, SYSTEM_PROMPT, context_block
+from app.agent.prompts import (CLARIFY_NOTE, NO_MORE_CLARIFY_NOTE, PROFILE_CHANGED_NOTE, SYSTEM_PROMPT, context_block,
+                               twiggy_facts)
 from app.config import get_settings
 from app.db import session_scope
 from app.models import GenieSession, User
@@ -549,6 +550,7 @@ class Genie:
                                                          "parameters": _model_schema(t.name, t.input_schema)}}
                      for t in tool_list if t.name in MODEL_TOOLS]
             sys_msgs = [{"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": twiggy_facts()},
                         {"role": "system", "content": context_block(profile, usual, cons, cart_summary)}]
             turn_msgs: list[dict] = [{"role": "user", "content": message}]
             if profile_note:

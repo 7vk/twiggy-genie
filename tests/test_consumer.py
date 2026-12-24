@@ -68,3 +68,13 @@ def test_rate_limiter_blocks_after_limit():
         ratelimit.check("t:1", 3, 60)
     assert e.value.status_code == 429
     ratelimit.reset()
+
+
+def test_genie_knows_the_app_facts(client):
+    from app.agent.prompts import twiggy_facts
+
+    twiggy_facts.cache_clear()
+    facts = twiggy_facts()
+    for city in ("Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"):
+        assert city in facts
+    assert "6 Indian cities" in facts and "delivery is free" in facts and "no promo codes" in facts

@@ -2,6 +2,7 @@
 it shapes tone and the happy path."""
 
 from datetime import datetime
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 SYSTEM_PROMPT = """You are Genie, Twiggy's food-ordering assistant in India. You order food for the signed-in user
@@ -121,3 +122,47 @@ NO_MORE_CLARIFY_NOTE = (
     "Policy note from Genie's code: you already asked a clarifying question. Do not ask another. Pick sensible "
     "defaults from the profile, the time of day and top ratings, and proceed to a cart preview."
 )
+
+
+@lru_cache(maxsize=1)
+def twiggy_facts() -> str:
+    """Facts about the Twiggy app itself, for questions like "which cities are you in?". Built once from the
+    database and settings, so the cities, counts and cuisines are always the real ones."""
+    from sqlalchemy import func, select
+
+    from app.config import get_settings
+    from app.db import session_scope
+    from app.models import Dish, Restaurant
+
+    st = get_settings()
+    with session_scope() as s:
+        cities = []
+        for city, n in s.execute(select(Restaurant.city, func.count()).group_by(Restaurant.city).order_by(Restaurant.city)):
+            cuisines = sorted({c for (c,) in s.execute(select(Restaurant.cuisine).where(Restaurant.city == city))})
+            cities.append(f"  - {city}: {n} restaurants ({', '.join(cuisines)})")
+        n_rest = s.scalar(select(func.count()).select_from(Restaurant))
+        n_dish = s.scalar(select(func.count()).select_from(Dish))
+    names = ", ".join(line.split(":")[0].strip(" -") for line in cities)
+    return f"""## About Twiggy (facts: answer questions about the app from these; if something isn't covered, say you
+don't know rather than guess, and never invent phone numbers, emails, offers or promo codes)
+- Twiggy delivers food in {len(cities)} Indian cities: {names}. {n_rest} restaurants and {n_dish:,} dishes in all.
+{chr(10).join(cities)}
+- Users order from restaurants in the city set in their profile. To order in another city, change the city
+  (and address) in Profile → Edit → Save changes.
+- Prices include taxes and delivery is free, so the bill total is the dish total. No payment step in this
+  version: an order is placed once the user confirms the bill.
+- One restaurant per cart: adding a dish from another restaurant asks to replace the cart. Up to
+  {st.max_quantity_per_item} of one dish per order.
+- Placing an order: a bill preview is held for {st.confirmation_ttl_seconds // 60} minutes and needs the user's
+  "yes". Orders above ₹{st.high_value_threshold:,} are confirmed twice. Going over the usual budget is only a warning.
+- Status: Placed → Accepted → Preparing → Out for delivery → Delivered, with live tracking (rider, ETA) on the
+  order page and in Genie. ETA = cooking time + travel time from the restaurant. In this demo time runs
+  {round(1 / st.sim_time_scale)}× faster, so deliveries finish in a few minutes.
+- Cancelling is possible only while the order is Placed or Accepted (from the order page, or ask Genie).
+- Closed restaurants can't take orders. Menus and Genie hide or lock dishes that break the user's diet or
+  allergies (set in Profile).
+- In the app: Genie (chat, voice in Chrome/Edge, English or Hinglish), Explore (restaurants, cuisines, filters),
+  typo-tolerant search, Orders (history, reorder, tracking), Profile (diet, allergies, budget, address).
+  Other AI assistants can connect to Twiggy under Profile → Connected apps.
+- This version has no customer-support contact, no offers and no promo codes. Say so plainly; don't point the
+  user to a section of the app for them."""

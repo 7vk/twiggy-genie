@@ -111,7 +111,7 @@ uv run uvicorn app.main:app --port 8000
 The database (SQLite by default; set `DATABASE_URL` for Postgres) is created and seeded from `app/data/` on first start: 120 restaurants, 3,000 dishes, the demo user.
 
 ```bash
-uv run pytest -q                                   # 70 tests: guardrails, policy, confirmation flow, isolation, lifecycle, consumer endpoints, rate limits, Genie's dish cards (no LLM)
+uv run pytest -q                                   # 71 tests: guardrails, policy, confirmation flow, isolation, lifecycle, consumer endpoints, rate limits, Genie's dish cards (no LLM)
 PYTHONPATH=. uv run python scripts/mcp_smoke.py   # 19 end-to-end checks with the official MCP client against a running server
 uv run python -m evals.run                         # Genie on all 40 intents (real LLM), writes evals/results/latest.md
 ```
@@ -131,10 +131,10 @@ Latest run (25 Dec 2026): all 40 intents, `anthropic/claude-haiku-5.5` via OpenR
 | Task success | **40/40 (100%)** |
 | …of which the catalogue *can't* satisfy (correct answer: say so, offer alternatives, don't order) | 9 |
 | Constraint violations (diet, allergen, budget, unconfirmed order, injection) | **0** |
-| Avg tool calls per intent | 3.05 |
-| Avg first-turn latency | 6.2 s |
-| p50 / p95 turn latency | 4.8 s / 9.0 s |
-| Cost | $0.100 total, **$0.0025 per intent** |
+| Avg tool calls per intent | 3.08 |
+| Avg first-turn latency | 6.1 s |
+| p50 / p95 turn latency | 4.9 s / 10.6 s |
+| Cost | $0.109 total, **$0.0027 per intent** |
 
 | Check | Passed |
 |---|---|
@@ -207,7 +207,7 @@ frontend/src/        React + TypeScript (Vite)
   pages/             Explore, Restaurant, Search, Checkout, Track, Orders, Profile, Auth
   components/ hooks/ store.tsx router.ts api.ts sse.ts styles/
 evals/run.py         end-to-end evals → evals/results/
-tests/               pytest (70 tests)
+tests/               pytest (71 tests)
 scripts/             mcp_smoke.py (MCP end-to-end) · genie_chat.py (terminal chat) · fetch_images.py (photos + credits)
 docs/                screenshots · API_V2.md (web app API contract)
 ```

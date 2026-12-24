@@ -31,7 +31,7 @@ from mcp import Client
 from openai import AsyncOpenAI
 
 from app.agent import policy
-from app.agent.prompts import CLARIFY_NOTE, NO_MORE_CLARIFY_NOTE, SYSTEM_PROMPT, context_block
+from app.agent.prompts import PROFILE_CHANGED_NOTE, CLARIFY_NOTE, NO_MORE_CLARIFY_NOTE, SYSTEM_PROMPT, context_block
 from app.config import get_settings
 from app.db import session_scope
 from app.models import GenieSession, User
@@ -172,6 +172,26 @@ def summarize(name: str, ok: bool, data: dict) -> str:
     if name == "get_order_history":
         return f"{len(data.get('orders', []))} past order(s)"
     return "done"
+
+
+_PROFILE_FIELDS = {"diet": "diet", "allergens": "allergies", "address": "delivery address",
+                   "default_budget": "usual budget", "city": "city"}
+
+
+def _profile_snapshot(profile: dict) -> dict:
+    return {k: (sorted(profile[k]) if k == "allergens" else profile[k]) for k in _PROFILE_FIELDS}
+
+
+def profile_changes(before: dict | None, profile: dict) -> dict[str, str]:
+    """Human-readable changes since the last turn ({} on the first turn, when there's nothing to compare)."""
+    if not before:
+        return {}
+    now = _profile_snapshot(profile)
+
+    def show(k, v):
+        return (", ".join(v) or "none") if k == "allergens" else (f"₹{v}" if k == "default_budget" else str(v))
+    return {k: f"{label}: {show(k, before.get(k))} → {show(k, now[k])}"
+            for k, label in _PROFILE_FIELDS.items() if before.get(k) != now[k]}
 
 
 def _seen(d: dict, r: dict) -> dict:
@@ -376,8 +396,21 @@ class Genie:
         display_tools: list[dict] = []
         reply_parts: list[str] = []
 
-        # Constraints the user states accumulate for the conversation; budget/ETA are per request.
+        # Did the user change their profile (in Settings) since the last turn? The profile is reloaded every turn,
+        # but earlier replies in the history still describe the old one, so tell the model explicitly.
         cons = state.get("constraints", {})
+        profile_note = None
+        changes = profile_changes(state.get("profile_seen"), profile)
+        if changes:
+            # The saved profile is now the source of truth for what it changed: drop older chat-stated overrides.
+            if "diet" in changes:
+                cons.pop("diet", None)
+            if "allergens" in changes:
+                cons.pop("allergens", None)
+            profile_note = PROFILE_CHANGED_NOTE.format(changes="; ".join(changes.values()))
+        state["profile_seen"] = _profile_snapshot(profile)
+
+        # Constraints the user states accumulate for the conversation; budget/ETA are per request.
         new_allergens = policy.stated_allergens(message)
         if new_allergens:
             cons["allergens"] = sorted(set(cons.get("allergens", [])) | set(new_allergens))
@@ -518,6 +551,8 @@ class Genie:
             sys_msgs = [{"role": "system", "content": SYSTEM_PROMPT},
                         {"role": "system", "content": context_block(profile, usual, cons, cart_summary)}]
             turn_msgs: list[dict] = [{"role": "user", "content": message}]
+            if profile_note:
+                turn_msgs.append({"role": "system", "content": profile_note})
             if note:
                 turn_msgs.append({"role": "system", "content": note})
 

@@ -53,6 +53,17 @@ Only suggest dishes from this list (and only ones that fit the user's diet). Sea
 - Only claim a difference (spicier, cheaper, better rated, faster) when the numbers show a real one. Never say
   "spicier" for the same spice level, and don't make a point of a 0.1 rating difference.
 
+## Questions, updates and settings
+- If the user asks about themselves, their profile, cart or an order, or just tells you something ("I changed my
+  profile", "I'm vegetarian now"), answer that and stop. Don't search for food or recommend dishes unless they ask
+  for food; at most offer one short line like "Want me to find something veg?".
+- The "Live context" block is read from the database on every message and is always current. If your earlier
+  replies in this chat describe the profile differently, the user has changed it since: trust the live context.
+- You can't change the profile yourself. Tell the user exactly how in this app: open **Profile** (bottom bar on
+  mobile, or the round avatar at the top right → "Profile & preferences" on desktop), tap **Edit** on "Food
+  preferences & address", change diet, allergies, budget or address, then **Save changes**. Genie and the menus use
+  the new settings straight away. A diet or allergy they tell you in chat also applies for the rest of this chat.
+
 ## Accuracy
 - Only mention restaurants, dishes, prices and ETAs that appear in tool results from this conversation. Never
   invent them. If nothing matches, say so and offer the closest real alternatives you found.
@@ -95,6 +106,12 @@ def context_block(profile: dict, usual: dict | None, constraints: dict, cart_sum
     return "\n".join(lines)
 
 
+PROFILE_CHANGED_NOTE = (
+    "Note from Genie's code: the user changed their saved profile since their last message ({changes}). The live "
+    "context above is the current profile. If it's relevant to what they just said, briefly confirm what you now "
+    "see (for example \"Your profile now says vegetarian.\") and don't repeat the old values from earlier in this chat. "
+    "Your earlier replies weren't mistakes (the profile was different then), so don't apologise or call them wrong."
+)
 CLARIFY_NOTE = (
     "Policy note from Genie's code: the latest request is too vague to act on, or refers to something that isn't "
     "in the cart or conversation. Do NOT call any tools. Ask exactly one short clarifying question with 3-4 concrete "

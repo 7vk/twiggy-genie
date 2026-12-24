@@ -91,3 +91,14 @@ def test_dish_in_negative_sentence_gets_no_card():
     assert [x["dish_id"] for x in mentioned_dishes(reply, seen)] == ["P2"]
     reply_en = "Dabeli (Large) at Urban Junction 109, ₹92. I didn't include Pav Bhaji since it's a curry."
     assert [x["dish_id"] for x in mentioned_dishes(reply_en, seen)] == ["P2"]
+
+
+def test_profile_changes_between_turns():
+    from app.agent.genie import _profile_snapshot, profile_changes
+
+    before = {"diet": "nonveg", "allergens": ["peanut"], "address": "12th Main Rd", "default_budget": 600, "city": "Bengaluru"}
+    after = dict(before, diet="veg", allergens=["peanut", "soy"])
+    assert profile_changes(None, after) == {}  # first turn: nothing to compare
+    assert profile_changes(_profile_snapshot(before), before) == {}
+    ch = profile_changes(_profile_snapshot(before), after)
+    assert ch == {"diet": "diet: nonveg → veg", "allergens": "allergies: peanut → peanut, soy"}

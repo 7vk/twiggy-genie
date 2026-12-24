@@ -415,8 +415,10 @@ class Genie:
             if note:
                 turn_msgs.append({"role": "system", "content": note})
 
+            continuations = 0
             for _round in range(MAX_TOOL_ROUNDS):
                 text_buf: list[str] = []
+                finish_reason: str | None = None
                 tool_calls: dict[int, dict] = {}
                 kwargs: dict[str, Any] = {}
                 if tools_enabled:
@@ -436,6 +438,8 @@ class Genie:
                         stats["cost_usd"] += float(extra.get("cost") or 0)
                     if not chunk.choices:
                         continue
+                    if chunk.choices[0].finish_reason:
+                        finish_reason = chunk.choices[0].finish_reason
                     delta = chunk.choices[0].delta
                     if delta.content:
                         text_buf.append(delta.content)
@@ -454,6 +458,20 @@ class Genie:
                     reply_parts.append(text)
                 if not tool_calls:
                     turn_msgs.append({"role": "assistant", "content": text})
+                    # A provider can end a stream early (HTTP 200 already sent, so no exception and no
+                    # fallback): finish_reason is missing, "length" or "error". Don't leave half a sentence.
+                    if text and finish_reason not in ("stop", "tool_calls"):
+                        log.warning("LLM stream ended early (finish_reason=%r) after %d chars", finish_reason, len(text))
+                        if continuations < 1:
+                            continuations += 1
+                            turn_msgs.append({"role": "system", "content": (
+                                "Your previous message was cut off mid-sentence. Continue exactly where it stopped, "
+                                "without repeating anything or greeting again.")})
+                            continue
+                        tail = "\n\n_(Sorry, my reply got cut off. Please ask again.)_"
+                        reply_parts.append(tail)
+                        yield _event("token", text=tail)
+                        turn_msgs.append({"role": "assistant", "content": tail})
                     break
                 calls = [tool_calls[i] for i in sorted(tool_calls)]
                 turn_msgs.append({"role": "assistant", "content": text or None, "tool_calls": [

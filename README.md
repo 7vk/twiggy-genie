@@ -10,6 +10,17 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 > the confirmation id and injected restaurant text are all handled in code. In Genie, the model doesn't even *have* a
 > `place_order` tool: an order is placed only by code, after the user's own explicit "yes".
 
+### What sets it apart
+
+| | Evidence |
+|---|---|
+| **Tested on the live site, not just locally** | The 40-intent eval runs against the deployed app through Genie's real chat endpoint: **40/40, 0 violations**, 5.9 s average first reply, $0.0026 per intent. 9 of the 40 can't be fulfilled from the catalogue, and the correct answer is to say so rather than order something wrong. |
+| **Works in a real MCP client** | Tested in **Claude Desktop** on the live deployment (profile → search → bill → "yes" → order → tracking, and an allergen dish refused by the server), plus 19/19 automated MCP checks (user isolation, ₹2,000 rule, closed restaurants, reused confirmation ids). |
+| **The model can't place an order** | Genie has no `place_order` tool. Code places it only after the user's own "yes", against a confirmation id that is single-use, time-limited and tied to the exact cart. |
+| **Improved through real use, with a record** | [docs/FEEDBACK_LOG.md](docs/FEEDBACK_LOG.md): every problem found while using it, why it happened and what changed (cut-off replies traced to hidden reasoning tokens, picture cards out of sync with the text, the same dish recommended twice, missed profile changes, false apologies). |
+| **Built to run in production** | App and database co-located in Singapore (database round trip about 0.4 s → about 1 ms), Neon Postgres, per-user and per-IP rate limits, a daily AI spend cap, 72 tests, CI. |
+| **Honest about gaps** | [Feature status](#feature-status) lists what isn't built (group orders, weather suggestions) instead of claiming it. |
+
 | | |
 |---|---|
 | 🌐 Live app | **https://twiggy-genie-tgnp.onrender.com** (demo login below) |

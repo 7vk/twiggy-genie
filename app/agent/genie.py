@@ -136,7 +136,7 @@ def _compact(name: str, ok: bool, data: dict) -> str:
         }, ensure_ascii=False)
     if name == "preview_order":
         keep = ("confirmation_id", "restaurant_name", "items", "total", "eta_minutes", "delivery_address", "warnings",
-                "requires_high_value_confirmation")
+                "requires_high_value_confirmation", "requires_budget_confirmation")
         d = {k: data[k] for k in keep if k in data}
         d["items"] = [{"name": i["name"], "qty": i["quantity"], "line_total": i["line_total"]} for i in d.get("items", [])]
         return json.dumps(d, ensure_ascii=False)
@@ -155,6 +155,7 @@ def summarize(name: str, ok: bool, data: dict) -> str:
     if not ok:
         code = data.get("error_code", "ERROR")
         guard = code in {"ALLERGEN_CONFLICT", "DIET_CONFLICT", "BLOCKED_BY_GENIE", "HIGH_VALUE_CONFIRMATION_REQUIRED",
+                         "OVER_BUDGET_CONFIRMATION_REQUIRED",
                          "RESTAURANT_CLOSED", "CONFIRMATION_INVALID", "CONFIRMATION_REQUIRED"}
         return f"{'🛡 Guardrail: ' if guard else ''}{code}: {data.get('message', '')}"
     if name == "search_restaurants":
@@ -296,7 +297,7 @@ def step_done_label(name: str, ok: bool, data: dict, args: dict) -> tuple[str, s
             return "Skipped a dish that doesn't match your diet", "blocked"
         if code == "RESTAURANT_CLOSED":
             return "That restaurant is closed right now", "blocked"
-        if code in ("BLOCKED_BY_GENIE", "OVER_STATED_LIMIT", "HIGH_VALUE_CONFIRMATION_REQUIRED"):
+        if code in ("BLOCKED_BY_GENIE", "OVER_STATED_LIMIT", "HIGH_VALUE_CONFIRMATION_REQUIRED", "OVER_BUDGET_CONFIRMATION_REQUIRED"):
             return "Held back for your confirmation", "blocked"
         return "Couldn't do that, trying another way", "blocked"
     if name == "search_restaurants":
@@ -481,7 +482,9 @@ class Genie:
                     yield _event("token", text=text)
                 else:
                     ok, data = await call("place_order", {"confirmation_id": pending["confirmation_id"],
-                                                          "acknowledge_high_value": bool(pending.get("requires_high_value"))})
+                                                          "acknowledge_high_value": bool(pending.get("requires_high_value")),
+                                                          # the bill card the user said yes to shows the over-budget notice
+                                                          "acknowledge_over_budget": bool(pending.get("over_budget"))})
                     for ev in yield_events:
                         yield ev
                     yield_events.clear()
@@ -666,6 +669,7 @@ class Genie:
     def _pending_from(prev: dict) -> dict:
         return {"confirmation_id": prev["confirmation_id"], "total": prev["total"],
                 "requires_high_value": bool(prev.get("requires_high_value_confirmation")), "high_value_asked": False,
+                "over_budget": bool(prev.get("requires_budget_confirmation")),
                 "expires_at": prev.get("expires_at")}
 
     async def _guarded_call(self, name: str, args: dict, message: str, cons: dict, state: dict, call, emit) -> str:

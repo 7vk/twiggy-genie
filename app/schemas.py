@@ -94,6 +94,7 @@ class PreviewOut(BaseModel):
     delivery_address: str
     warnings: list[str]
     requires_high_value_confirmation: bool
+    requires_budget_confirmation: bool = Field(False, description="True if the total is above the user's budget: place_order then needs acknowledge_over_budget=true, set only after the user confirms the amount.")
     instructions_for_assistant: str
 
 

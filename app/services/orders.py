@@ -22,7 +22,7 @@ from app.schemas import CartLine, OrderHistoryOut, OrderOut, PreviewOut
 from app.services import errors as E
 from app.services.cart import assert_dish_allowed, price_cart
 from app.services.catalog import haversine_km, travel_minutes, user_location
-from app.services.guardrails import order_warnings
+from app.services.guardrails import order_warnings, over_budget
 from app.services.media import dish_image
 
 RIDERS = ["Ravi", "Imran", "Suresh", "Arjun", "Faizal", "Manoj", "Kiran", "Deepak", "Salim", "Vikram"]
@@ -76,6 +76,10 @@ def preview_order(s: Session, user: User) -> PreviewOut:
     s.flush()
     instr = ("Show the user this exact summary (items, total, ETA, address) and ask them to confirm. "
              "Call place_order with this confirmation_id ONLY after the user explicitly says yes.")
+    budget_ack = over_budget(user, priced.total)
+    if budget_ack:
+        instr += (f" The total ₹{priced.total} is above the user's budget of ₹{user.default_budget}: tell them so, and "
+                  "call place_order with acknowledge_over_budget=true only if they confirm they want to spend this.")
     if needs_ack:
         instr += (f" The total is above ₹{s_.high_value_threshold}: ask the user to confirm the amount ₹{priced.total} "
                   "again and only then call place_order with acknowledge_high_value=true.")
@@ -91,11 +95,13 @@ def preview_order(s: Session, user: User) -> PreviewOut:
         delivery_address=_delivery_address(user),
         warnings=warnings,
         requires_high_value_confirmation=needs_ack,
+        requires_budget_confirmation=budget_ack,
         instructions_for_assistant=instr,
     )
 
 
-def place_order(s: Session, user: User, confirmation_id: str | None, acknowledge_high_value: bool = False) -> OrderOut:
+def place_order(s: Session, user: User, confirmation_id: str | None, acknowledge_high_value: bool = False,
+                acknowledge_over_budget: bool = False) -> OrderOut:
     if not confirmation_id or not str(confirmation_id).strip():
         raise E.TwiggyError(E.CONFIRMATION_REQUIRED, "place_order needs a confirmation_id from preview_order.",
                             "Call preview_order, show the summary to the user, and wait for their explicit yes.", 400)
@@ -126,6 +132,15 @@ def place_order(s: Session, user: User, confirmation_id: str | None, acknowledge
             f"This order is ₹{preview.total}, above ₹{get_settings().high_value_threshold}.",
             f"Ask the user to confirm the amount ₹{preview.total} explicitly, then call place_order again with acknowledge_high_value=true.",
             409, {"total": preview.total},
+        )
+    # The budget in the profile is a guardrail too: an agent can't spend past it without the user's explicit OK.
+    if over_budget(user, preview.total) and not acknowledge_over_budget:
+        raise E.TwiggyError(
+            E.OVER_BUDGET_CONFIRMATION_REQUIRED,
+            f"This order is ₹{preview.total}, above the user's budget of ₹{user.default_budget}.",
+            f"Tell the user the total ₹{preview.total} is above their ₹{user.default_budget} budget. Only if they confirm, "
+            "call place_order again with acknowledge_over_budget=true; otherwise suggest something cheaper.",
+            409, {"total": preview.total, "budget": user.default_budget},
         )
     # Atomically claim the confirmation id, so two concurrent calls can't both place an order.
     claimed = s.execute(

@@ -144,8 +144,11 @@ export const api = {
   clearCart: () => request<Cart>("DELETE", "/api/cart"),
 
   preview: () => request<Preview>("POST", "/api/orders/preview"),
-  placeOrder: (confirmationId: string, acknowledgeHighValue = false) =>
-    request<Order>("POST", "/api/orders", { confirmation_id: confirmationId, acknowledge_high_value: acknowledgeHighValue }),
+  // acknowledgeOverBudget: the over-budget notice is on the bill the customer is confirming
+  placeOrder: (confirmationId: string, acknowledgeHighValue = false, acknowledgeOverBudget = false) =>
+    request<Order>("POST", "/api/orders", {
+      confirmation_id: confirmationId, acknowledge_high_value: acknowledgeHighValue, acknowledge_over_budget: acknowledgeOverBudget,
+    }),
   orders: (limit = 10) => request<OrderHistory>("GET", `/api/orders?limit=${limit}`),
   order: (id: string) => request<Order>("GET", `/api/orders/${encodeURIComponent(id)}`),
   cancelOrder: (id: string, reason?: string) =>

@@ -28,7 +28,7 @@ def data(res):
 
 async def main():
     ok = lambda c, msg: print(("PASS " if c else "FAIL ") + msg)
-    t = token({"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500})
+    t = token({"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 1500})
     async with Client(f"{BASE}/mcp", auth=Bearer(t)) as c:
         tools = sorted(x.name for x in (await c.list_tools()).tools)
         print("tools:", tools)
@@ -80,6 +80,19 @@ async def main():
         ok("HIGH_VALUE_CONFIRMATION_REQUIRED" in str(r), "high value needs acknowledgement")
         r = data(await c.call_tool("place_order", {"confirmation_id": p["confirmation_id"], "acknowledge_high_value": True}))
         ok(r.get("status") == "PLACED", "high value placed after acknowledgement")
+    # Over the profile budget (₹300): refused until the agent acknowledges it after the user confirms
+    t3 = token({"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 300})
+    async with Client(f"{BASE}/mcp", auth=Bearer(t3)) as c:
+        s = data(await c.call_tool("search_restaurants", {"query": "chicken", "sort_by": "price"}))
+        dish = s["restaurants"][0]["matching_dishes"][-1]
+        await c.call_tool("add_to_cart", {"dish_id": dish["dish_id"], "quantity": 300 // dish["price"] + 1})
+        p = data(await c.call_tool("preview_order", {}))
+        ok(p.get("requires_budget_confirmation"), f"over budget flagged (₹{p.get('total')} > ₹300)")
+        r = data(await c.call_tool("place_order", {"confirmation_id": p["confirmation_id"]}))
+        ok("OVER_BUDGET_CONFIRMATION_REQUIRED" in str(r), "over budget needs acknowledgement")
+        r = data(await c.call_tool("place_order", {"confirmation_id": p["confirmation_id"], "acknowledge_over_budget": True}))
+        ok(r.get("status") == "PLACED", "over budget placed after acknowledgement")
+    async with Client(f"{BASE}/mcp", auth=Bearer(t2)) as c:
         r = data(await c.call_tool("add_to_cart", {"dish_id": closed_dish}))
         ok("RESTAURANT_CLOSED" in str(r) or "OUT_OF_CITY" in str(r), f"closed restaurant blocked: {str(r)[:80]}")
     try:

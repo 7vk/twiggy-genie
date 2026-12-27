@@ -82,7 +82,7 @@ def test_single_restaurant_cart(client, make_user):
 
 
 def test_place_order_needs_valid_confirmation(client, make_user):
-    h, _ = make_user()
+    h, _ = make_user(budget=1000)
     client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=h)
     assert client.post("/api/orders", json={"confirmation_id": "cnf_madeup"}, headers=h).json()["error_code"] == "CONFIRMATION_INVALID"
     assert client.post("/api/orders", json={"confirmation_id": ""}, headers=h).json()["error_code"] == "CONFIRMATION_REQUIRED"
@@ -127,6 +127,25 @@ def test_high_value_requires_ack(client, make_user):
     assert r.json()["error_code"] == "HIGH_VALUE_CONFIRMATION_REQUIRED"
     r = client.post("/api/orders", json={"confirmation_id": p["confirmation_id"], "acknowledge_high_value": True}, headers=h)
     assert r.status_code == 200
+
+
+def test_over_budget_requires_ack(client, make_user):
+    """The profile budget is enforced by the server: an agent can't spend past it without acknowledge_over_budget."""
+    h, _ = make_user(budget=500)
+    client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 2}, headers=h)  # 2 x 343 = 686
+    p = client.post("/api/orders/preview", headers=h).json()
+    assert p["total"] > 500 and p["requires_budget_confirmation"] and not p["requires_high_value_confirmation"]
+    assert any(w.startswith("OVER_BUDGET") for w in p["warnings"]) and "acknowledge_over_budget" in p["instructions_for_assistant"]
+    r = client.post("/api/orders", json={"confirmation_id": p["confirmation_id"]}, headers=h)
+    assert r.status_code == 409 and r.json()["error_code"] == "OVER_BUDGET_CONFIRMATION_REQUIRED"
+    # the refusal doesn't use up the confirmation id: the same bill can be placed once the user says yes
+    r = client.post("/api/orders", json={"confirmation_id": p["confirmation_id"], "acknowledge_over_budget": True}, headers=h)
+    assert r.status_code == 200 and r.json()["total"] == p["total"]
+    # within budget: no flag needed
+    client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=h)
+    p = client.post("/api/orders/preview", headers=h).json()
+    assert not p["requires_budget_confirmation"]
+    assert client.post("/api/orders", json={"confirmation_id": p["confirmation_id"]}, headers=h).status_code == 200
 
 
 def test_lifecycle_and_cancel_rules(client, make_user):

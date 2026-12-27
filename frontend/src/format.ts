@@ -85,6 +85,7 @@ export const STATUS_HEADLINE: Record<OrderStatus, string> = {
 export function friendlyWarning(w: string): string {
   return w
     .replace(/^[A-Z][A-Z_]+:\s*/, "")
+    .replace(/\s*Ask the user\b[^.]*\./gi, "") // instructions meant for AI agents, not for the customer
     .replace(/\bthe user's\b/gi, "your")
     .replace(/\bthe user\b/gi, "you")
     .replace(/^\w/, (c) => c.toUpperCase());

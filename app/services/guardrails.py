@@ -106,6 +106,11 @@ def is_allowed(user: User, dish: Dish, extra_allergens: list[str] | None = None,
     return not dish_violations(user, dish, extra_allergens, extra_diet)
 
 
+def over_budget(user: User, total: int) -> bool:
+    """True if the total is above the budget in the user's profile (placing it then needs an explicit acknowledgement)."""
+    return bool(user.default_budget) and total > user.default_budget
+
+
 def order_warnings(user: User, total: int) -> tuple[list[str], bool]:
     """Warnings for a priced cart, and whether an extra explicit confirmation is required."""
     s = get_settings()
@@ -117,6 +122,7 @@ def order_warnings(user: User, total: int) -> tuple[list[str], bool]:
             "Ask the user to confirm this amount again before placing the order."
         )
         needs_ack = True
-    if user.default_budget and total > user.default_budget:
-        warnings.append(f"OVER_BUDGET: the total ₹{total} is above the user's usual budget of ₹{user.default_budget}.")
+    if over_budget(user, total):
+        warnings.append(f"OVER_BUDGET: the total ₹{total} is above the user's usual budget of ₹{user.default_budget}. "
+                        "Ask the user to confirm they want to spend this before placing the order.")
     return warnings, needs_ack

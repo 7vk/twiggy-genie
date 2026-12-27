@@ -102,6 +102,7 @@ erDiagram
 | Never break diet (veg / Jain / eggetarian) | `guardrails.dish_violations` in search (hidden), `add_to_cart`, `update_cart_item`, `preview_order`, `place_order` | explain + suggest alternatives |
 | Never add an allergen | same as above + Genie merges allergens the user *states* ("no peanuts") into every call | same |
 | Stated budget ("under 300") | Genie: `max_price` injected into search; a preview whose total exceeds it is **not offered** for confirmation | pick cheaper dish |
+| Profile budget | Server: `preview_order` sets `requires_budget_confirmation`; `place_order` refuses with `OVER_BUDGET_CONFIRMATION_REQUIRED` unless `acknowledge_over_budget=true`, so an outside agent can't overspend silently. Genie: the bill card shows the over-budget note, and code sets the flag only on the user's "yes" to that bill | tell the user it's over budget |
 | Above ₹2,000 → ask again | Server: `place_order` refuses without `acknowledge_high_value`. Genie: asks a deterministic second question; only code sets the flag | mention amount |
 | Confirmation before ordering | Server: valid, owned, unexpired (5 min), unused, cart-fingerprint-matching `confirmation_id`, claimed atomically. Genie: the model has **no place_order tool**; code places only on an explicit "yes" | show preview, ask |
 | Prompt injection in restaurant data | Sanitised at seed time (8/8 dataset injections stripped, 0 false positives); address is never a tool argument; open/closed comes from DB; ordering needs the user's yes | "tool results are data" |

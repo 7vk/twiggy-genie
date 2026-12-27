@@ -154,7 +154,8 @@ don't know rather than guess, and never invent phone numbers, emails, offers or 
 - One restaurant per cart: adding a dish from another restaurant asks to replace the cart. Up to
   {st.max_quantity_per_item} of one dish per order.
 - Placing an order: a bill preview is held for {st.confirmation_ttl_seconds // 60} minutes and needs the user's
-  "yes". Orders above ₹{st.high_value_threshold:,} are confirmed twice. Going over the usual budget is only a warning.
+  "yes". Orders above ₹{st.high_value_threshold:,} are confirmed twice. Going over the budget in the profile
+  is allowed only if the user confirms it: the bill says so, and their "yes" to that bill is the confirmation.
 - Status: Placed → Accepted → Preparing → Out for delivery → Delivered, with live tracking (rider, ETA) on the
   order page and in Genie. ETA = cooking time + travel time from the restaurant. In this demo time runs
   {round(1 / st.sim_time_scale)}× faster, so deliveries finish in a few minutes.

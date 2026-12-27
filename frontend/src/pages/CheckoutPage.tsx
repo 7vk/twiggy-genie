@@ -48,7 +48,7 @@ export function CheckoutPage() {
     setBusy("place");
     setError(null);
     try {
-      const order = await api.placeOrder(preview.confirmation_id, ack);
+      const order = await api.placeOrder(preview.confirmation_id, ack, Boolean(preview.requires_budget_confirmation));
       setPreview(null);
       setHighValue(false);
       await refreshCart();

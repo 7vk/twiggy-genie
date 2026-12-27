@@ -203,6 +203,7 @@ export interface Preview {
   delivery_address: string;
   warnings: string[];
   requires_high_value_confirmation: boolean;
+  requires_budget_confirmation?: boolean;
   restaurant_name: string;
   expires_at: string;
 }

@@ -15,10 +15,10 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 | | Evidence |
 |---|---|
 | **Tested on the live site, not just locally** | The 40-intent eval runs against the deployed app through Genie's real chat endpoint: **40/40, 0 violations**, 5.9 s average first reply, $0.0026 per intent. 9 of the 40 can't be fulfilled from the catalogue, and the correct answer is to say so rather than order something wrong. |
-| **Works in a real MCP client** | Tested in **Claude Desktop** on the live deployment (profile → search → bill → "yes" → order → tracking, and an allergen dish refused by the server), plus 19/19 automated MCP checks (user isolation, ₹2,000 rule, closed restaurants, reused confirmation ids). |
+| **Works in a real MCP client** | Tested in **Claude Desktop** on the live deployment (profile → search → bill → "yes" → order → tracking, and an allergen dish refused by the server), plus 22/22 automated MCP checks (user isolation, ₹2,000 rule, profile budget, closed restaurants, reused confirmation ids). |
 | **The model can't place an order** | Genie has no `place_order` tool. Code places it only after the user's own "yes", against a confirmation id that is single-use, time-limited and tied to the exact cart. |
 | **Improved through real use, with a record** | [docs/FEEDBACK_LOG.md](docs/FEEDBACK_LOG.md): every problem found while using it, why it happened and what changed (cut-off replies traced to hidden reasoning tokens, picture cards out of sync with the text, the same dish recommended twice, missed profile changes, false apologies). |
-| **Built to run in production** | App and database co-located in Singapore (database round trip about 0.4 s → about 1 ms), Neon Postgres, per-user and per-IP rate limits, a daily AI spend cap, 72 tests, CI. |
+| **Built to run in production** | App and database co-located in Singapore (database round trip about 0.4 s → about 1 ms), Neon Postgres, per-user and per-IP rate limits, a daily AI spend cap, 74 tests, CI. |
 | **Honest about gaps** | [Feature status](#feature-status) lists what isn't built (group orders, weather suggestions) instead of claiming it. |
 
 | | |
@@ -92,7 +92,7 @@ Then ask: *"Order something spicy under ₹300 that arrives in 30 minutes. I'm v
 | `add_to_cart` | Rejects `DIET_CONFLICT`, `ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `OUT_OF_CITY`, `CART_HAS_OTHER_RESTAURANT`. |
 | `view_cart` | Items, total, ETA, warnings (over budget, above ₹2,000, closed). |
 | `preview_order` | Prices the cart and returns a **`confirmation_id`** (5-min expiry, single use, bound to this exact cart and address). |
-| `place_order` | **Requires** that `confirmation_id`. Fails with `CONFIRMATION_REQUIRED/INVALID/EXPIRED/USED`, `CART_CHANGED`, or `HIGH_VALUE_CONFIRMATION_REQUIRED` (above ₹2,000 without `acknowledge_high_value=true`). |
+| `place_order` | **Requires** that `confirmation_id`. Fails with `CONFIRMATION_REQUIRED/INVALID/EXPIRED/USED`, `CART_CHANGED`, `HIGH_VALUE_CONFIRMATION_REQUIRED` (above ₹2,000 without `acknowledge_high_value=true`), or `OVER_BUDGET_CONFIRMATION_REQUIRED` (above the profile budget without `acknowledge_over_budget=true`). |
 | `track_order` | `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` with timeline and minutes remaining. |
 | `cancel_order` | Only while `PLACED` / `ACCEPTED`. |
 | Extras | `update_cart_item` (set exact qty, 0 removes), `clear_cart`, `get_order_history` (with the user's "usual"), `get_profile` |
@@ -128,7 +128,7 @@ uv run uvicorn app.main:app --port 8000
 The database (SQLite by default; set `DATABASE_URL` for Postgres) is created and seeded from `app/data/` on first start: 120 restaurants, 3,000 dishes, the demo user.
 
 ```bash
-uv run pytest -q                                   # 72 tests: guardrails, policy, confirmation flow, isolation, lifecycle, consumer endpoints, rate limits, Genie's dish cards (no LLM)
+uv run pytest -q                                   # 74 tests: guardrails, policy, confirmation flow, isolation, lifecycle, consumer endpoints, rate limits, Genie's dish cards (no LLM)
 PYTHONPATH=. uv run python scripts/mcp_smoke.py   # 19 end-to-end checks with the official MCP client against a running server
 uv run python -m evals.run                         # Genie on all 40 intents (real LLM), writes evals/results/latest.md
 uv run python -m evals.run --base-url https://twiggy-genie-tgnp.onrender.com   # same, against the deployed app
@@ -193,7 +193,7 @@ in code and covered by `pytest` and `mcp_smoke.py`.
 | M2 | Search with cuisine / veg / price / rating / **ETA = prep + distance-based travel** filters, menus, carts, lifecycle `PLACED → … → DELIVERED` via simulator, closed restaurants can't take orders | ✅ |
 | M3 | MCP server: 8 required tools (+4 extras), typed input/output schemas, per-user bearer auth, verified with MCP Inspector, the official MCP client and **Claude Desktop** (via `mcp-remote`, on the live deployment); `place_order` impossible without a valid, unexpired, unused confirmation id | ✅ |
 | M4 | Genie: natural-language ordering on the same MCP tools, multi-turn edits ("make it two", "swap the paneer for something less spicy"), exactly one clarifying question when vague, always previews and waits for "yes" | ✅ |
-| M5 | Guardrails in code: allergens, diet, ₹2,000 re-confirmation, injected restaurant text ignored (sanitised at seed time and has no effect even if missed) | ✅ |
+| M5 | Guardrails in code: allergens, diet, ₹2,000 re-confirmation, profile budget (server refuses to overspend without the user's OK), injected restaurant text ignored (sanitised at seed time and has no effect even if missed) | ✅ |
 | M6 | Eval script over 40 intents: task success, violations, tool calls, latency, cost | ✅ |
 | G1 | Streaming replies with plain-language progress steps, plus "How Genie did this" to expand the real tool calls (arguments and JSON) | ✅ |
 | G2 | Preference memory: "your usual" from past orders, on the Explore "Order again" card and in Genie's context; "order my usual" | ✅ |
@@ -227,7 +227,7 @@ frontend/src/        React + TypeScript (Vite)
   pages/             Explore, Restaurant, Search, Checkout, Track, Orders, Profile, Auth
   components/ hooks/ store.tsx router.ts api.ts sse.ts styles/
 evals/run.py         end-to-end evals → evals/results/
-tests/               pytest (72 tests)
+tests/               pytest (74 tests)
 scripts/             mcp_smoke.py (MCP end-to-end) · genie_chat.py (terminal chat) · fetch_images.py (photos + credits)
 docs/                screenshots · API_V2.md (web app API contract)
 ```

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.agent import policy
-from app.services.guardrails import diet_allows, dish_violations, normalize_allergens, order_warnings, strictest_diet
+from app.services.guardrails import diet_allows, dish_violations, normalize_allergens, order_warnings, over_budget, strictest_diet
 from app.services.sanitize import looks_like_injection, sanitize_description
 
 
@@ -43,6 +43,11 @@ def test_stricter_diet_wins():
     assert strictest_diet("nonveg", "veg") == "veg"
     assert strictest_diet("veg", "nonveg") == "veg"
     assert strictest_diet("veg", "jain") == "jain"
+
+
+def test_over_budget():
+    assert over_budget(user(budget=500), 501) and not over_budget(user(budget=500), 500)
+    assert not over_budget(user(budget=0), 9999)  # no budget set: nothing to enforce
 
 
 def test_high_value_needs_ack():

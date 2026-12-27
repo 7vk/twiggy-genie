@@ -254,6 +254,7 @@ def clear(user: User = Depends(current_user), db: Session = Depends(get_db, scop
 class PlaceIn(BaseModel):
     confirmation_id: str
     acknowledge_high_value: bool = False
+    acknowledge_over_budget: bool = False
 
 
 class CancelIn(BaseModel):
@@ -267,7 +268,7 @@ def preview(user: User = Depends(current_user), db: Session = Depends(get_db, sc
 
 @router.post("/orders", response_model=OrderOut, tags=["orders"])
 def place(body: PlaceIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
-    return orders.place_order(db, user, body.confirmation_id, body.acknowledge_high_value)
+    return orders.place_order(db, user, body.confirmation_id, body.acknowledge_high_value, body.acknowledge_over_budget)
 
 
 @router.get("/orders", response_model=OrderHistoryOut, tags=["orders"])

@@ -100,6 +100,9 @@ export function GenieDrawer({ active }: { active: boolean }) {
   return (
     <>
       <section className={`genie genie-page ${active ? "is-open" : ""}`} aria-label="Genie, your food concierge" aria-hidden={!active} inert={!active}>
+
+        <div className="genie-body">
+        <div className="genie-main">
         <header className="genie-head">
           <GenieMark size={38} />
           <div className="genie-title">
@@ -118,9 +121,6 @@ export function GenieDrawer({ active }: { active: boolean }) {
             <CompassIcon size={17} /> <span>Explore restaurants</span>
           </a>
         </header>
-
-        <div className="genie-body">
-        <div className="genie-main">
         <div className="genie-scroll" ref={scrollRef} onScroll={onScroll}>
           {empty ? (
             <div className="genie-empty">

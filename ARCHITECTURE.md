@@ -62,7 +62,7 @@ sequenceDiagram
     U->>G: "yes"
     G->>G: policy.is_affirmative("yes") ✔ (no LLM involved)
     G->>S: place_order(stored confirmation_id)
-    S->>S: owner? unexpired? unused? cart unchanged? guardrails again? >₹2,000 acknowledged? atomic claim
+    S->>S: owner? unexpired? unused? cart unchanged? guardrails again? over budget or >₹2,000 acknowledged? atomic claim
     S-->>U: Order ORD-xxxx placed → live status over SSE
 ```
 
@@ -80,14 +80,84 @@ erDiagram
     ORDER_PREVIEW ||--o| ORDER : "confirms (unique)"
     ORDER }o--|| RESTAURANT : from
 
-    USER { int id PK; string email UK; string password_hash; string city; string address; float lat; float lng; string diet; json allergens; int default_budget }
-    RESTAURANT { string id PK "R001..R120"; string name; string city; string cuisine; text description_raw; text description "sanitised"; bool description_flagged; float lat; float lng; bool is_open; string open_hours }
-    DISH { string id PK "D0001..D3000"; string restaurant_id FK; string veg_type; bool jain_friendly; int spice_level; json allergens; int price; int prep_minutes }
-    CART { int user_id PK; string restaurant_id; int version }
-    CART_ITEM { int id PK; int user_id FK; string dish_id FK; int quantity }
-    ORDER_PREVIEW { string id PK "cnf_…"; int user_id FK; string cart_fingerprint; json items; int total; bool requires_explicit_ack; datetime expires_at; datetime used_at }
-    ORDER { string id PK "ORD-…"; int user_id FK; string confirmation_id FK,UK; json items; int total; string delivery_address; int prep_minutes; int travel_minutes; datetime placed_at; datetime cancelled_at }
-    GENIE_SESSION { int user_id PK; json messages; json state }
+    USER {
+        int id PK
+        string email UK
+        string password_hash "bcrypt"
+        string name
+        string city
+        string address
+        float lat
+        float lng
+        string diet "veg, jain, eggetarian, nonveg"
+        json allergens "e.g. peanut, dairy"
+        int default_budget "rupees, enforced at place_order"
+        bool is_eval_user
+    }
+    RESTAURANT {
+        string id PK "R001 to R120"
+        string name
+        string city
+        string cuisine
+        text description_raw "as supplied"
+        text description "sanitised, shown to agents"
+        bool description_flagged "injection found"
+        float lat
+        float lng
+        float rating
+        bool is_open
+        string open_hours
+    }
+    DISH {
+        string id PK "D0001 to D3000"
+        string restaurant_id FK
+        string name
+        string veg_type
+        bool jain_friendly
+        int spice_level "1 to 5"
+        json allergens
+        int price
+        int prep_minutes
+    }
+    CART {
+        int user_id PK
+        string restaurant_id "one restaurant per cart"
+        int version "bumped when an order claims it"
+    }
+    CART_ITEM {
+        int id PK
+        int user_id FK
+        string dish_id FK
+        int quantity
+    }
+    ORDER_PREVIEW {
+        string id PK "cnf_..., the confirmation id"
+        int user_id FK
+        string cart_fingerprint "SHA-256 of the exact cart"
+        json items
+        int total
+        bool requires_explicit_ack "above 2,000 rupees"
+        datetime expires_at "5 minutes"
+        datetime used_at "set once, atomically"
+    }
+    ORDER {
+        string id PK "ORD-..."
+        int user_id FK
+        string confirmation_id FK, UK "one preview, one order"
+        json items
+        int total
+        string delivery_address
+        int prep_minutes
+        int travel_minutes
+        int eta_minutes
+        datetime placed_at "status is computed from this"
+        datetime cancelled_at
+    }
+    GENIE_SESSION {
+        int user_id PK
+        json messages "chat history"
+        json state "pending bill, constraints, seen dishes"
+    }
 ```
 
 * Dataset ids (R001, D0001) are kept as primary keys because the graders' tests use them.

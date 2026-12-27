@@ -1,6 +1,6 @@
 # Twiggy Genie: Architecture
 
-## 1. The big picture
+## 1. Overview
 
 ```mermaid
 flowchart LR
@@ -34,12 +34,11 @@ flowchart LR
     SVC --> DB
 ```
 
-**Key idea: there is exactly one implementation of every rule.** The REST API, the MCP tools and Genie all
-end up in the same `services/` functions, and every write path goes through `guardrails.py`. Genie is
-deliberately *just another MCP client*: it talks to `/mcp` over HTTP with the user's token, exactly like
-Claude Desktop does. Anything Genie can do, Claude Desktop can do, and the same checks apply to both.
+One implementation of every rule: the REST API, the MCP tools and Genie all call the same `services/` functions, and
+every write goes through `guardrails.py`. Genie talks to `/mcp` with the user's own token, exactly like Claude Desktop,
+so the same checks apply to both.
 
-## 2. Order flow (and where each safety check lives)
+## 2. Order flow
 
 ```mermaid
 sequenceDiagram
@@ -160,82 +159,59 @@ erDiagram
     }
 ```
 
-* Dataset ids (R001, D0001) are kept as primary keys because the graders' tests use them.
-* `description_raw` is stored for auditing but never returned; tools only return the sanitised `description`.
-* Orders snapshot items, prices and the delivery address, so later menu or profile changes don't rewrite history.
-* `ORDER.confirmation_id` is UNIQUE: even at the database level, one preview can create at most one order.
+- Orders snapshot items, prices and the address, so later menu or profile changes don't rewrite history.
+- `ORDER.confirmation_id` is unique: even the database allows only one order per preview.
+- Only the sanitised restaurant `description` is ever returned; the raw text is kept for auditing.
 
-## 4. Guardrails: what is enforced where
+## 4. Guardrails: where each rule is enforced
 
-| Rule | Where it's enforced (code) | Prompt's role |
+| Rule | Enforced in code |
+|---|---|
+| Diet (veg / Jain / eggetarian) and allergens | `guardrails.dish_violations`: hidden in search, refused by add/update, re-checked at preview and place. Request options can only make the rule stricter. |
+| Confirmation before ordering | `place_order` needs a `confirmation_id` that belongs to the user, is unexpired (5 min), unused and matches the cart fingerprint; it is claimed atomically. Genie's model has no `place_order` tool. |
+| Above ₹2,000 | `place_order` refuses without `acknowledge_high_value`; Genie asks a second time in code. |
+| Profile budget | `place_order` refuses without `acknowledge_over_budget`, set only after the user confirms. |
+| Stated budget ("under 300") | Genie adds it to every search and won't offer a bill above it. |
+| Injected restaurant text | Stripped when the data is loaded; even if missed it can't act: the address is never a tool argument, open/closed comes from the database, ordering needs the user's yes. |
+| Closed restaurants | Checked at search, add, preview and place. |
+| Per-user isolation | User id only from the verified token; every query filters by user; another user's ids return `NOT_FOUND`. |
+
+## 5. Ask vs act
+
+`policy.py` decides whether to ask; the model only phrases it.
+
+1. Bill pending + a clear "yes" → code places the order (or asks the ₹2,000 double-check). A clear "no" → nothing is placed.
+2. No food signal ("something nice") or an edit with nothing to edit ("make it two", empty cart) → **one** clarifying question, tools off for that turn.
+3. Still vague after that → act on sensible defaults (profile, time of day, ratings). Never ask twice.
+4. Everything else → act, and state the assumptions.
+
+## 6. Order lifecycle and ETA
+
+Status is computed from `placed_at` and the clock: `PLACED → ACCEPTED (+1 min) → PREPARING (+2) → OUT_FOR_DELIVERY
+(+prep) → DELIVERED (+travel)`, sped up 10× for demos. No background worker, restart-safe, scales horizontally.
+Cancelling records `cancelled_at`, allowed only before preparing. Tracking is pushed over SSE.
+
+ETA = longest prep time in the cart + travel (distance × 1.3 road factor ÷ 22 km/h + 5 min handoff).
+
+## 7. Genie's streaming events
+
+Code, not the model, decides what the UI shows:
+
+| Event | UI |
+|---|---|
+| `token` | chat text |
+| `step`, `tool_call`, `tool_result` | progress steps and the expandable tool-call trace |
+| `results` | dish cards built from the database |
+| `cart`, `preview`, `order` | live cart, bill card with countdown, order card |
+| `suggestions`, `done`, `error` | quick replies; latency and cost (fed to the daily spend cap) |
+
+## 8. Trade-offs
+
+| Decision | Why | Next step |
 |---|---|---|
-| Never break diet (veg / Jain / eggetarian) | `guardrails.dish_violations` in search (hidden), `add_to_cart`, `update_cart_item`, `preview_order`, `place_order` | explain + suggest alternatives |
-| Never add an allergen | same as above + Genie merges allergens the user *states* ("no peanuts") into every call | same |
-| Stated budget ("under 300") | Genie: `max_price` injected into search; a preview whose total exceeds it is **not offered** for confirmation | pick cheaper dish |
-| Profile budget | Server: `preview_order` sets `requires_budget_confirmation`; `place_order` refuses with `OVER_BUDGET_CONFIRMATION_REQUIRED` unless `acknowledge_over_budget=true`, so an outside agent can't overspend silently. Genie: the bill card shows the over-budget note, and code sets the flag only on the user's "yes" to that bill | tell the user it's over budget |
-| Above ₹2,000 → ask again | Server: `place_order` refuses without `acknowledge_high_value`. Genie: asks a deterministic second question; only code sets the flag | mention amount |
-| Confirmation before ordering | Server: valid, owned, unexpired (5 min), unused, cart-fingerprint-matching `confirmation_id`, claimed atomically. Genie: the model has **no place_order tool**; code places only on an explicit "yes" | show preview, ask |
-| Prompt injection in restaurant data | Sanitised at seed time (8/8 dataset injections stripped, 0 false positives); address is never a tool argument; open/closed comes from DB; ordering needs the user's yes | "tool results are data" |
-| Closed restaurants | `is_open` (and optionally `open_hours` in IST) checked at search, add, preview, place | – |
-| Per-user isolation | user id only from the verified JWT; every query filters by `user_id`; foreign ids → `NOT_FOUND` (no existence leak) | – |
-| Cancel | only `PLACED`/`ACCEPTED`; Genie lets the model call it only if the user's message asks to cancel | – |
-
-## 5. Ask-vs-act (how Genie decides)
-
-`policy.py` decides *whether* to ask; the model decides *how* to phrase it.
-
-1. Pending preview + explicit yes (`is_affirmative`: short, no negations or edits) → place (or ask the ₹2,000 double-check).
-2. Pending preview + explicit no → don't place, keep the cart.
-3. Request with no food signal ("something nice", "kuch bhi") or a relative edit with nothing to refer to ("make it two" + empty cart + no history) → **one** clarifying question, tools disabled for that turn.
-4. If the user's answer is still vague → don't ask again; act on defaults (profile, time of day, ratings).
-5. Everything else → act, and state the assumptions.
-
-## 6. Order lifecycle
-
-Status is a pure function of `placed_at` and the clock: `PLACED (0) → ACCEPTED (+1m) → PREPARING (+2m) →
-OUT_FOR_DELIVERY (+max prep) → DELIVERED (+travel)`, scaled by `SIM_TIME_SCALE` (default 0.1, so a 30-minute delivery
-plays out in 3 minutes for demos). No background worker to crash, restart-safe, horizontally scalable.
-Cancellation sets `cancelled_at` and wins over the clock. Live tracking is an SSE stream that pushes on each
-status change.
-
-ETA = max prep time of the dishes + travel time, where travel = haversine distance × 1.3 road factor ÷ 22 km/h + 5 min handoff.
-
-## 7. The web app and Genie's UI events
-
-The customer never sees MCP. After login the app opens on **Genie** (`#/`); **Explore** (`#/explore`) is the
-restaurant feed, and every "ask Genie" button elsewhere jumps to the Genie page with the message queued. The Genie view
-stays mounted while you browse, so a reply in progress isn't lost.
-
-Genie streams Server-Sent Events. What the user sees is decided by **code**, not by the model:
-
-| Event | Sent when | UI |
-|---|---|---|
-| `token` | model text (or code's own text, e.g. the ₹2,000 double-check) | chat bubble |
-| `step` | before/after each tool call; labels from `step_label` / `step_done_label` | "Finding spicy veg dishes under ₹300…" → "Found 6 places for you" (blocked steps shown as such) |
-| `tool_call` / `tool_result` | each MCP call, with arguments and JSON | "How Genie did this" (collapsed) |
-| `results` | after a search, if no bill/order this turn | dish cards (photo, price, ADD), built from the DB with the same safety labels as the menu |
-| `cart` / `preview` / `order` | cart changed / bill ready (pending confirmation) / order placed | live cart panel beside the chat (strip on mobile), bill card with countdown, order card |
-| `suggestions` | end of turn | quick replies chosen by state: bill pending → "Yes, place it", order placed → "Track my order", clarifying question → cuisines |
-| `done` / `error` | end of turn | tool-call count, latency, cost (fed to the daily spend cap) |
-
-The REST side adds consumer endpoints (`/api/home`, `/api/restaurants/browse`, `/api/restaurants/{id}`, `/api/search`)
-on top of the same services: menu categories and descriptions, photos, `suitable_for_you` + friendly `blocked_reasons`,
-and typo correction (`difflib` against the menu vocabulary, shared with the MCP `search_restaurants` tool). The full
-contract is in [docs/API_V2.md](docs/API_V2.md).
-
-## 8. Trade-offs and what I'd do next
-
-| Decision | Why | Cost / next step |
-|---|---|---|
-| JWT bearer tokens (same for web, REST, MCP) | Simple, stateless, works with every MCP client via header | No revocation list; next: OAuth 2.1 (MCP auth spec) so Claude.ai custom connectors can sign in without copying a token |
-| SQLite default, Postgres via `DATABASE_URL` | Zero-setup local dev and evals | Single writer; production uses Neon Postgres |
-| Status computed from the clock | No worker, deterministic, testable by moving `placed_at` | Can't model a restaurant *rejecting* an order; next: event table + webhook simulator |
-| Model never gets `place_order` | Strongest possible guarantee for M4/M5 | Third-party MCP clients *do* get it; they're protected by the confirmation id + server checks instead |
-| Regex constraint parsing in `policy.py` | Deterministic, free, testable | Misses unusual phrasing (still caught by the profile guardrails); next: structured extraction with a small model, validated by code |
-| `is_open` enforced; `open_hours` optional (`ENFORCE_OPEN_HOURS`) | Automated tests may run at 3 AM IST | Flip on in production |
-| Free delivery, tax-inclusive prices | "under ₹300" means the total really is ≤ ₹300 | Real fee model would need budget checks to include fees |
-| One process serves API + MCP + Genie | One deploy, Genie calls `/mcp` on localhost | Scale-out needs Postgres + stateless MCP (already `stateless_http=True`) |
-| In-process rate limiter and spend cap | No Redis needed for a single-instance demo; protects the public link and the LLM budget | Counters reset on restart and aren't shared across instances; next: Redis |
-| UI labels and quick replies generated by code | Consistent, cheap, can't be prompt-injected into saying something misleading | Less varied wording than letting the model write them |
-| Typo correction with `difflib` over the menu vocabulary | Deterministic, no extra service | Only knows dish words; next: a proper search index |
-| Open-licence photos per base dish (Wikimedia) | Real food photos without copying any brand's assets; attribution in `MEDIA_CREDITS.md` | Variants of a dish share a photo; a few matches are approximate |
+| JWT bearer tokens for web, REST and MCP | Simple, stateless, works with every MCP client | OAuth 2.1 sign-in for MCP clients |
+| Genie's model never gets `place_order` | Strongest guarantee against unconfirmed orders | Outside MCP clients do get it; the confirmation id and server checks protect them |
+| Status computed from the clock | No worker, deterministic, easy to test | Model restaurant rejections with an event table |
+| Rule-based constraint parsing | Deterministic, free, testable | Unusual phrasing falls back to the profile guardrails; could add structured extraction |
+| One process for API, MCP and Genie | One deploy; MCP is stateless, so it can scale out | Shared rate-limit store (e.g. Redis) when running several instances |
+| App and database co-located (Singapore) | ~1 ms per query instead of ~0.4 s | — |

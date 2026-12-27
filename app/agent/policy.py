@@ -24,7 +24,8 @@ _YES_WORDS = {"yes", "yeah", "yea", "yep", "yup", "ya", "sure", "ok", "okay", "c
               "pls", "the", "now", "ahead", "₹", "rs", "rupees", "amount", "for", "that", "this", "all", "good",
               "looks", "sounds", "perfect", "fine", "kar", "karo", "chalo", "ji", "theek", "thik", "hai", "i",
               "am", "and", "on", "right", "yes,", "correct", "of", "course", "lgtm",
-              "y", "k", "ha", "haa", "high", "value", "total", "pay", "paying", "with"}
+              "y", "k", "ha", "haa", "high", "value", "total", "pay", "paying", "with",
+              "de", "karde", "kardo", "bhej", "bhejo", "bhejdo", "mangwa", "mangwado", "dijiye", "kijiye", "abhi", "jaldi"}
 _NEG_WORDS = {"no", "nope", "nah", "not", "don't", "dont", "never", "wait", "hold", "stop", "cancel", "change",
               "instead", "but", "swap", "replace", "remove", "add", "less", "more", "without", "nahi", "nahin",
               "mat", "ruko", "different", "other", "another", "else", "make", "two", "three", "one", "?"}
@@ -52,7 +53,8 @@ def is_affirmative(text: str) -> bool:
     has_yes = any(w in {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "proceed",
                         "haan", "han", "hanji", "bilkul", "absolutely", "lgtm", "ya", "ha", "haa"} for w in words) \
         or any(p in t for p in ("go ahead", "place it", "place the order", "place order", "book it", "order it",
-                                "do it", "kar do", "theek hai", "thik hai"))
+                                "do it", "kar do", "kar de", "karde", "kardo", "bhej do", "bhej de", "mangwa do",
+                                "mangwa de", "kar dijiye", "theek hai", "thik hai"))
     # Everything else in the message must be filler or an amount (e.g. "yes, place ₹2,400").
     rest_ok = all(w in _YES_WORDS or re.fullmatch(r"₹?\d[\d,]*", w) for w in words)
     return has_yes and rest_ok

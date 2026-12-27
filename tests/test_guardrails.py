@@ -120,3 +120,10 @@ def test_default_jwt_secret_refused_with_a_real_database(monkeypatch):
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_hinglish_yes_variants():
+    for t in ["haan, order kar de", "order kar de", "haan bhej do", "haan mangwa do", "kar dijiye"]:
+        assert policy.is_affirmative(t), t
+    for t in ["mat kar de", "nahi, mat bhejo", "haan but make it two", "kar de?"]:
+        assert not policy.is_affirmative(t), t

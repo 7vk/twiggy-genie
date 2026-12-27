@@ -214,7 +214,7 @@ Genie streams Server-Sent Events. What the user sees is decided by **code**, not
 | `step` | before/after each tool call; labels from `step_label` / `step_done_label` | "Finding spicy veg dishes under ₹300…" → "Found 6 places for you" (blocked steps shown as such) |
 | `tool_call` / `tool_result` | each MCP call, with arguments and JSON | "How Genie did this" (collapsed) |
 | `results` | after a search, if no bill/order this turn | dish cards (photo, price, ADD), built from the DB with the same safety labels as the menu |
-| `cart` / `preview` / `order` | cart changed / bill ready (pending confirmation) / order placed | live cart, bill card with countdown, order card |
+| `cart` / `preview` / `order` | cart changed / bill ready (pending confirmation) / order placed | live cart panel beside the chat (strip on mobile), bill card with countdown, order card |
 | `suggestions` | end of turn | quick replies chosen by state: bill pending → "Yes, place it", order placed → "Track my order", clarifying question → cuisines |
 | `done` / `error` | end of turn | tool-call count, latency, cost (fed to the daily spend cap) |
 

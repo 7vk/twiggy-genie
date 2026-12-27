@@ -10,6 +10,7 @@ import { useSpeechRecognition, useSpeechSynthesis } from "../hooks/useSpeech";
 import { plainText } from "../markdown";
 import { firstName } from "../format";
 import { useStore } from "../store";
+import { GenieCartPanel, GenieCartStrip } from "./GenieCart";
 import { GenieMessage } from "./GenieMessage";
 
 const STARTERS = [
@@ -118,6 +119,8 @@ export function GenieDrawer({ active }: { active: boolean }) {
           </a>
         </header>
 
+        <div className="genie-body">
+        <div className="genie-main">
         <div className="genie-scroll" ref={scrollRef} onScroll={onScroll}>
           {empty ? (
             <div className="genie-empty">
@@ -148,6 +151,7 @@ export function GenieDrawer({ active }: { active: boolean }) {
         </div>
 
         <footer className="genie-foot">
+          <GenieCartStrip />
           {mic.listening && <div className="genie-listening"><span className="pulse" /> {mic.interim || "Listening…"}</div>}
           {mic.error && <div className="genie-mic-err" onClick={mic.clearError}>{mic.error}</div>}
           <div className="genie-input">
@@ -177,6 +181,9 @@ export function GenieDrawer({ active }: { active: boolean }) {
           </div>
           <p className="genie-fine">Genie double-checks allergies and always asks before ordering.</p>
         </footer>
+        </div>
+        <GenieCartPanel />
+        </div>
       </section>
     </>
   );

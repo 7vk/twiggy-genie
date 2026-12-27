@@ -104,7 +104,7 @@ Errors are MCP tool errors (`isError: true`) whose text is JSON with a stable `e
 
 | Page | What the customer gets |
 |---|---|
-| **Genie** (`#/`, landing page) | Chat in plain language ("something spicy under ₹300", "order my usual", Hinglish, or voice). While it works it shows friendly progress steps ("Finding spicy veg dishes under ₹300…"), then dish cards with ADD buttons, a bill card with a 5-minute countdown, and quick replies ("Yes, place it", "Make it 2"). "How Genie did this" expands the real tool calls. |
+| **Genie** (`#/`, landing page) | Chat in plain language ("something spicy under ₹300", "order my usual", Hinglish, or voice). While it works it shows friendly progress steps ("Finding spicy veg dishes under ₹300…"), then dish cards with ADD buttons, a bill card with a 5-minute countdown, and quick replies ("Yes, place it", "Make it 2"). "How Genie did this" expands the real tool calls. A **live cart panel** beside the chat (a compact strip on mobile) updates the moment Genie adds or changes a dish, so "make it two" is visible as it happens. |
 | **Explore** (`#/explore`) | Time-of-day greeting, "Order again" card, cuisine tiles, restaurant list with filters (fast delivery, rating 4.0+, pure veg, price). |
 | **Restaurant** | Menu by category with photos and descriptions. Dishes that clash with your diet or allergies are dimmed, labelled ("Contains peanut · not for you") and can't be added. |
 | **Search** | Dishes and restaurants, typo tolerant ("biriyani" → biryani, "paner tika" → paneer tikka), and honest when nothing matches exactly. |

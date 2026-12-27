@@ -19,7 +19,7 @@ const STARTERS = [
   "Order my usual",
   "Healthy lunch for two",
   "Best biryani near me",
-  "Comfort food, it's raining",
+  "Something warm and comforting",
 ];
 
 export function GenieDrawer({ active }: { active: boolean }) {

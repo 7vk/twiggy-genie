@@ -67,7 +67,7 @@ curl -s -X POST https://twiggy-genie-tgnp.onrender.com/api/eval/token -H 'conten
 Extras: `update_cart_item`, `clear_cart`, `get_order_history` (with the user's "usual"), `get_profile`. All tools have
 typed input and output schemas; errors carry a stable `error_code`.
 
-## Run locally
+## Setup (run locally)
 
 ```bash
 cp .env.example .env               # add OPENROUTER_API_KEY (needed for Genie only)
@@ -131,7 +131,7 @@ evals/      end-to-end eval → evals/results/
 tests/      pytest
 ```
 
-## AI usage
+## AI usage log
 
 AI tools were permitted. I used **Claude Code** as my coding assistant and **OpenAI Codex** for an independent review of
 the guardrail and order code; **Claude Haiku 5.5** (via OpenRouter) is the runtime model behind Genie. I directed the

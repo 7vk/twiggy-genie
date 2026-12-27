@@ -89,11 +89,15 @@ export function AuthPage() {
           <h2>{mode === "login" ? "Welcome back" : "Create your account"}</h2>
           <p className="muted">{mode === "login" ? "Log in to order from your favourite places." : "Takes a minute. We'll use this to keep every order safe for you."}</p>
 
-          <button type="button" className="btn btn-demo" onClick={demo} disabled={busy !== null}>
-            <SparkleIcon size={18} />
-            {busy === "demo" ? "Signing you in…" : "Continue with demo account"}
-          </button>
-          <div className="or"><span>or use email</span></div>
+          {mode === "login" && (
+            <>
+              <button type="button" className="btn btn-demo" onClick={demo} disabled={busy !== null}>
+                <SparkleIcon size={18} />
+                {busy === "demo" ? "Signing you in…" : "Continue with demo account"}
+              </button>
+              <div className="or"><span>or use email</span></div>
+            </>
+          )}
 
           <form onSubmit={submit} className="form">
             {mode === "signup" && (

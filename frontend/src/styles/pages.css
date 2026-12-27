@@ -17,8 +17,9 @@
 .auth-proof { display: flex; gap: 18px; margin-top: 22px; font-size: 14px; font-weight: 700; flex-wrap: wrap; }
 .auth-proof span { display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, .14); padding: 7px 12px; border-radius: 99px; }
 .auth-proof svg { color: var(--saffron); }
-.auth-panel { display: flex; align-items: center; justify-content: center; padding: 48px 32px; overflow-y: auto; max-height: 100vh; }
-.auth-card { width: min(460px, 100%); }
+.auth-panel { display: flex; align-items: flex-start; justify-content: center; padding: 48px 32px; overflow-y: auto; max-height: 100vh; }
+/* margin:auto centres a short form but lets a tall one (sign-up) start at the top and scroll, never clipped */
+.auth-card { width: min(460px, 100%); margin: auto 0; }
 .auth-card h2 { font-size: 30px; letter-spacing: -.03em; }
 .auth-card > .muted { margin: 6px 0 24px; }
 .auth-mobile-logo { display: none; margin-bottom: 24px; }

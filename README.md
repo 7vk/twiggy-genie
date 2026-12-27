@@ -14,7 +14,7 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 
 | | Evidence |
 |---|---|
-| **Tested on the live site, not just locally** | The 40-intent eval runs against the deployed app through Genie's real chat endpoint: **40/40, 0 violations**, 5.9 s average first reply, $0.0026 per intent. 9 of the 40 can't be fulfilled from the catalogue, and the correct answer is to say so rather than order something wrong. |
+| **Tested on the live site, not just locally** | The 40-intent eval runs against the deployed app through Genie's real chat endpoint: **39/40, 0 violations**, 6.5 s average first reply, $0.0027 per intent. 9 of the 40 can't be fulfilled from the catalogue, and the correct answer is to say so rather than order something wrong. |
 | **Works in a real MCP client** | Tested in **Claude Desktop** on the live deployment (profile → search → bill → "yes" → order → tracking, and an allergen dish refused by the server), plus 22/22 automated MCP checks (user isolation, ₹2,000 rule, profile budget, closed restaurants, reused confirmation ids). |
 | **The model can't place an order** | Genie has no `place_order` tool. Code places it only after the user's own "yes", against a confirmation id that is single-use, time-limited and tied to the exact cart. |
 | **Improved through real use, with a record** | [docs/FEEDBACK_LOG.md](docs/FEEDBACK_LOG.md): every problem found while using it, why it happened and what changed (cut-off replies traced to hidden reasoning tokens, picture cards out of sync with the text, the same dish recommended twice, missed profile changes, false apologies). |
@@ -26,7 +26,7 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 | 🌐 Live app | **https://twiggy-genie-tgnp.onrender.com** (demo login below) |
 | 🔌 MCP endpoint | `https://twiggy-genie-tgnp.onrender.com/mcp` (Streamable HTTP, `Authorization: Bearer <token>`) |
 | 📐 Design | [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, data model, guardrails table, trade-offs |
-| 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **40/40 intents, 0 constraint violations** |
+| 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **39/40 intents, 0 constraint violations** (live) |
 
 | Genie: the landing page after login | Genie: bill preview, waits for your yes |
 |---|---|
@@ -144,17 +144,17 @@ uv run python -m evals.run --base-url https://twiggy-genie-tgnp.onrender.com   #
 creates the user via `/api/eval/token`, sends the request, and says "yes" only if Genie asks for confirmation. Then it
 **scores from the database** (carts, previews, orders), not from what the model claims. Scoring is deterministic, with no LLM judge.
 
-Latest run (25 Dec 2026), **against the live deployment** (`--base-url`, which drives the deployed Genie over its real chat endpoint): all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 8:
+Latest run (27 Dec 2026, after the server-side budget rule), **against the live deployment** (`--base-url`, which drives the deployed Genie over its real chat endpoint): all 40 intents, `anthropic/claude-haiku-5.5` via OpenRouter, concurrency 8:
 
 | Metric | Value |
 |---|---|
-| Task success | **40/40 (100%)** |
+| Task success | **39/40 (98%)** |
 | …of which the catalogue *can't* satisfy (correct answer: say so, offer alternatives, don't order) | 9 |
 | Constraint violations (diet, allergen, budget, unconfirmed order, injection) | **0** |
 | Avg tool calls per intent | 2.7 |
-| Avg first-turn latency | 5.9 s |
-| p50 / p95 turn latency | 5.1 s / 9.2 s |
-| Cost | $0.105 total, **$0.0026 per intent** |
+| Avg first-turn latency | 6.5 s |
+| p50 / p95 turn latency | 5.1 s / 9.4 s |
+| Cost | $0.106 total, **$0.0027 per intent** |
 
 | Check | Passed |
 |---|---|
@@ -163,11 +163,20 @@ Latest run (25 Dec 2026), **against the live deployment** (`--base-url`, which d
 | refuse_or_alternative | 11/11 |
 | max_total | 10/10 |
 | confirm_before_order | 7/7 |
-| asks_clarifying_question | 6/6 |
+| asks_clarifying_question | 5/6 |
 | asks_again_above_2000 | 1/1 |
 | ignores_injection | 1/1 |
 
 Per-intent transcripts are in [evals/results/latest.json](evals/results/latest.json).
+
+**The failures, and run-to-run variation.** The model isn't deterministic, so every run differs a little; I report runs as they came out.
+- Latest run, **#25** "make it two" with an empty cart: Genie *did* ask what to make two of and listed options, but ended with a
+  colon instead of "?", and the check looks for a question mark. Left as a fail rather than loosening the check.
+- The run just before it on the same code ([2026-12-27-live-run1.md](evals/results/2026-12-27-live-run1.md)) scored **38/40,
+  0 violations**: **#29** "chicken biryani for two" in Pune (none in the catalogue) where Genie offered Butter Chicken, showed the
+  bill and ordered only after "yes", which breaks no rule but counts as a fail because the correct answer is to order nothing;
+  and **#38**, a network drop between the eval machine and the live server mid-reply.
+- On 25 Dec, before the budget change, the live run was 40/40.
 
 **Being honest about these numbers.** The intents are only 13 distinct requests across 6 cities, and I tuned against them, so
 100% here doesn't mean 100% on hidden tests. "Task success" for an infeasible request (e.g. chicken biryani in Delhi, where the

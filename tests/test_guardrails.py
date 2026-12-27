@@ -107,3 +107,16 @@ def test_policy_edge_cases_from_review():
     assert policy.stated_max_total("budget ₹10,000 for the party") == 10000
     assert policy.stated_diet("I am ovo-vegetarian") == "eggetarian"
     assert policy.stated_diet("I am not Jain, just get me a thali") is None
+
+
+def test_default_jwt_secret_refused_with_a_real_database(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost/db")
+    monkeypatch.setenv("JWT_SECRET", "dev-only-change-me")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="JWT_SECRET"):
+            get_settings()
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()

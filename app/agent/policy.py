@@ -22,9 +22,9 @@ _YES_PHRASES = [
 _YES_WORDS = {"yes", "yeah", "yea", "yep", "yup", "ya", "sure", "ok", "okay", "confirm", "confirmed", "proceed",
               "haan", "han", "hanji", "bilkul", "absolutely", "go", "place", "book", "order", "do", "it", "please",
               "pls", "the", "now", "ahead", "₹", "rs", "rupees", "amount", "for", "that", "this", "all", "good",
-              "looks", "sounds", "perfect", "fine", "kar", "do", "karo", "chalo", "ji", "theek", "thik", "hai", "i",
-              "am", "sure", "and", "go", "on", "right", "yes,", "correct", "absolutely", "of", "course", "lgtm",
-              "y", "k", "ha", "haa", "high", "value", "total", "pay", "paying", "fine", "with"}
+              "looks", "sounds", "perfect", "fine", "kar", "karo", "chalo", "ji", "theek", "thik", "hai", "i",
+              "am", "and", "on", "right", "yes,", "correct", "of", "course", "lgtm",
+              "y", "k", "ha", "haa", "high", "value", "total", "pay", "paying", "with"}
 _NEG_WORDS = {"no", "nope", "nah", "not", "don't", "dont", "never", "wait", "hold", "stop", "cancel", "change",
               "instead", "but", "swap", "replace", "remove", "add", "less", "more", "without", "nahi", "nahin",
               "mat", "ruko", "different", "other", "another", "else", "make", "two", "three", "one", "?"}

@@ -6,6 +6,9 @@ from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+DEFAULT_JWT_SECRET = "dev-only-change-me"  # local development only; see the check in get_settings
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -13,7 +16,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./twiggy.db"
 
     # Auth
-    jwt_secret: str = "dev-only-change-me"
+    jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_ttl_hours: int = 24 * 30
 
     # Public URL of this deployment (used in MCP auth metadata and by Genie to reach /mcp).
@@ -58,4 +61,7 @@ def get_settings() -> Settings:
                 break
     if not s.internal_mcp_url:
         s.internal_mcp_url = f"http://127.0.0.1:{os.environ.get('PORT', '8000')}/mcp"
+    # With a real database (i.e. a deployment), refuse the public default signing key: anyone could forge logins.
+    if s.jwt_secret == DEFAULT_JWT_SECRET and not s.database_url.startswith("sqlite"):
+        raise RuntimeError("JWT_SECRET is not set. Set a long random value before running against a real database.")
     return s

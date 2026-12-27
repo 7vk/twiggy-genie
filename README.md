@@ -28,9 +28,9 @@ Twiggy is a food delivery app in 6 Indian cities. This repo gives it three thing
 | 📐 Design | [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, data model, guardrails table, trade-offs |
 | 📊 Evals | [evals/results/latest.md](evals/results/latest.md): **39/40 intents, 0 constraint violations** (live) |
 
-| Genie: the landing page after login | Genie: bill preview, waits for your yes |
+| Genie: the landing page after login | Genie: bill preview + live cart, waits for your yes |
 |---|---|
-| ![Genie landing page with suggested requests](docs/genie-home.png) | ![Genie with confirmation card, countdown and quick replies](docs/genie-preview.png) |
+| ![Genie landing page with suggested requests](docs/genie-home.png) | ![Genie with confirmation card, countdown, quick replies and the live cart column](docs/genie-preview.png) |
 | **Explore: browse restaurants and cuisines** | **Menu: dishes you can't eat are explained and locked** |
 | ![Explore feed with order-again card and cuisines](docs/home.png) | ![Restaurant menu: peanut dish dimmed with "Contains peanut · not for you"](docs/menu-allergen.png) |
 | **Live tracking** | **Mobile** |

@@ -88,17 +88,16 @@ Food photos are open-licence images from Wikimedia Commons, credited in [MEDIA_C
 intent. It answers "yes" only when Genie asks, then **scores from the database** (carts, previews, orders), not from what
 the model says.
 
-| Metric (live site, 27 Dec) | Value |
+| Metric (live site, 29 Dec) | Value |
 |---|---|
 | Task success | **39/40** (9 intents can't be met by the catalogue; the correct answer is to say so) |
 | Constraint violations | **0** |
-| Avg tool calls | 2.7 |
-| Latency | 6.5 s avg first turn · p50 5.1 s · p95 9.4 s |
-| Cost | $0.0027 per intent |
+| Avg tool calls | 2.65 |
+| Latency | 5.7 s avg first turn · p50 4.9 s · p95 8.2 s |
+| Cost | $0.0026 per intent |
 
-The one failure (#25, "make it two" with an empty cart) asked a clarifying question but ended without a question mark,
-which the check requires. Runs vary slightly (38–40/40); violations have been 0 in every run, because safety is
-enforced in code, not by the model.
+The one failure (#15) was a network error before Genie ran; re-run on its own, it passed. Runs vary slightly
+(38–40/40); violations have been 0 in every run, because safety is enforced in code, not by the model.
 
 **Eval failures that changed the design:**
 - Infeasible requests ("chicken biryani" in a city that has none) were scored as failures although refusing was right, so

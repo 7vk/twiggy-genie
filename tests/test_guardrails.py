@@ -127,3 +127,13 @@ def test_hinglish_yes_variants():
         assert policy.is_affirmative(t), t
     for t in ["mat kar de", "nahi, mat bhejo", "haan but make it two", "kar de?"]:
         assert not policy.is_affirmative(t), t
+
+
+def test_stated_limit_can_be_raised_or_removed():
+    for t, want in [("raise my limit to 600 and order my kadhai paneer", 600), ("raise my limit to ₹600", 600),
+                    ("my budget is 800", 800), ("limit 700", 700), ("300 ke andar kuch bhejo", 300),
+                    ("₹250 tak", 250), ("allow up to ₹600", 600), ("deliver in 45 min", None), ("make it 2", None)]:
+        assert policy.stated_max_total(t) == want, t
+    assert policy.stated_limit_removed("ok, no limit, just order it")
+    assert policy.stated_limit_removed("remove the limit")
+    assert not policy.stated_limit_removed("make it spicy")

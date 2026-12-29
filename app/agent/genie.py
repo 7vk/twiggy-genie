@@ -5,11 +5,16 @@ Division of labour
   The model decides what to search for, which dish fits, and how to phrase things.
   Code decides what is allowed:
     * The model never gets place_order. Genie's code calls it, only when the user's latest message is
-      an explicit "yes" to a preview they were shown (policy.is_affirmative), with the confirmation id
+      an explicit "yes" to a preview they were shown, with the confirmation id
       Genie stored, never one the model typed.
     * Above ₹2,000 the code asks a second, deterministic question before placing.
+    * A plain "yes"/"no" to the bill is read by code. Other short replies ("chalo bhej do") are read by the
+      model, but it may only answer CONFIRM / DECLINE / OTHER, and unsure means OTHER, so nothing is placed.
+    * A bill can only be confirmed while it is the last thing Genie asked about.
     * Constraints the user stated ("no peanuts", "I'm vegetarian", "under 300", "in 30 minutes") are
       parsed by code and merged into every search/add_to_cart call, so the model can't forget them.
+      The model can also set, raise or remove the chat's spending limit (set_chat_limit) in any wording;
+      code accepts only a number the user actually typed.
     * A preview whose total breaks the user's stated limit is not offered for confirmation.
     * Vague requests trigger one clarifying question (tools disabled for that turn), never two in a row.
     * cancel_order runs only when the user's own message asks to cancel.
@@ -50,6 +55,25 @@ HISTORY_MESSAGES = 40
 MODEL_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "view_cart", "clear_cart",
                "preview_order", "track_order", "cancel_order", "get_order_history"}
 CART_TOOLS = {"add_to_cart", "update_cart_item", "view_cart", "clear_cart"}
+# A Genie-only tool (not on the MCP server): the model interprets how the user phrased a limit, in any words
+# or language; code checks the number and applies it to every later search and bill.
+SET_LIMIT_TOOL = {"type": "function", "function": {
+    "name": "set_chat_limit",
+    "description": ("Set, raise, lower or remove the spending limit for this chat (the most the order total may be). "
+                    "Call it whenever the user states or changes a price limit, in any wording or language "
+                    "('under 300', 'raise my limit to 600', '500 tak', 'no limit'). Use 0 to drop the chat limit: the "
+                    "budget in the user's profile then applies again."),
+    "parameters": {"type": "object", "properties": {"max_total": {
+        "type": "integer", "minimum": 0, "description": "Rupees; 0 goes back to the profile budget."}}, "required": ["max_total"]}}}
+# Replies to a bill that aren't a plain yes/no ("chalo bhej do", "go for it") are read by the model.
+REPLY_CLASSIFIER_PROMPT = (
+    "Genie showed the user an order bill (total ₹{total}) and asked \"Shall I place it?\". Classify the user's reply.\n"
+    "CONFIRM: they clearly want this exact order placed now, with no changes (any language, e.g. 'haan bhej do', "
+    "'chalo theek hai', 'go for it', 'sure, do it').\n"
+    "DECLINE: they don't want it placed now ('not now', 'wait', 'not sure yet', 'leave it').\n"
+    "OTHER: anything else: a change (quantity, dish, address), a question, a new request, or unclear.\n"
+    "If you are not sure, answer OTHER. Reply with exactly one word: CONFIRM, DECLINE or OTHER.")
+MAX_CLASSIFY_WORDS = 20  # longer messages are new requests or edits, not a bare confirmation
 _CANCEL_INTENT = re.compile(r"\b(cancel|cancell?ation|nahi chahiye|don'?t want (it|the order)|stop the order)\b", re.I)
 
 
@@ -419,7 +443,9 @@ class Genie:
         if d := policy.stated_diet(message):
             cons["diet"] = d
         if (mt := policy.stated_max_total(message)) is not None:
-            cons["max_total"] = mt
+            cons["max_total"] = mt  # a newer limit replaces the old one, higher or lower
+        elif policy.stated_limit_removed(message):
+            cons.pop("max_total", None)
         if (me := policy.stated_max_eta(message)) is not None:
             cons["max_eta_minutes"] = me
         state["constraints"] = cons
@@ -471,8 +497,24 @@ class Genie:
             turn_ctx: dict = {"last_search": None, "seen": dict(state.get("seen") or {}), "preview": False,
                               "order": False, "clarify": False}
 
-            # ---- 1. Deterministic confirmation step (no model involved) ----
-            if pending and policy.is_affirmative(message):
+            # ---- 1. Is this a reply to the bill? ----
+            # Fast path: a plain yes/no is read by code (no model call). Anything else that's short is read by
+            # the model, which can only answer CONFIRM / DECLINE / OTHER; unsure means OTHER (nothing placed).
+            intent = None
+            if pending:
+                if policy.is_affirmative(message):
+                    intent = "confirm"
+                elif policy.is_negative(message):
+                    intent = "decline"
+                elif len(message.split()) <= MAX_CLASSIFY_WORDS:
+                    sid = f"reply_{int(time.time() * 1000) % 100000}"
+                    yield _event("step", id=sid, label="Reading your reply…", status="running")
+                    intent = await self._classify_reply(pending, message, stats)
+                    yield _event("step", id=sid, status="done", label={
+                        "confirm": "You said yes to the bill", "decline": "You'd like to wait"}.get(intent, "Read your reply"))
+
+            # Placing the order is still done by code, with the confirmation id code stored.
+            if intent == "confirm":
                 if pending.get("requires_high_value") and not pending.get("high_value_asked"):
                     pending["high_value_asked"] = True
                     state["pending"] = pending
@@ -520,7 +562,7 @@ class Genie:
                 yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
                 return
 
-            if pending and policy.is_negative(message):
+            if intent == "decline":
                 state.pop("pending", None)
                 text = "No problem, I haven't placed anything. Your cart is still there if you want to change something."
                 reply_parts.append(text)
@@ -551,7 +593,7 @@ class Genie:
             tool_list = (await client.list_tools()).tools
             tools = [{"type": "function", "function": {"name": t.name, "description": t.description or "",
                                                          "parameters": _model_schema(t.name, t.input_schema)}}
-                     for t in tool_list if t.name in MODEL_TOOLS]
+                     for t in tool_list if t.name in MODEL_TOOLS] + [SET_LIMIT_TOOL]
             sys_msgs = [{"role": "system", "content": SYSTEM_PROMPT},
                         {"role": "system", "content": twiggy_facts()},
                         {"role": "system", "content": context_block(profile, usual, cons, cart_summary)}]
@@ -648,6 +690,10 @@ class Genie:
                 if m["role"] == "tool" and len(m["content"]) > 1500:
                     m = {**m, "content": m["content"][:1500] + "…(truncated)"}
                 messages.append(m)
+            # A "yes" only confirms the bill if the bill was the last thing Genie asked about. If this turn
+            # asked something else ("swap it in or keep it?"), a later "ok" must not place the old order.
+            if not turn_ctx["preview"]:
+                state.pop("pending", None)
             for ev in self._closing(user_id, turn_ctx, state, usual, profile, "".join(reply_parts)):
                 yield ev
             yield self._finish(user_id, messages, state, message, reply_parts, display_tools, stats, t0)
@@ -672,8 +718,60 @@ class Genie:
                 "over_budget": bool(prev.get("requires_budget_confirmation")),
                 "expires_at": prev.get("expires_at")}
 
+    async def _classify_reply(self, pending: dict, message: str, stats: dict) -> str:
+        """The model reads a reply to the bill; code only accepts one of three words. Any error -> 'other'."""
+        msgs = [{"role": "system", "content": REPLY_CLASSIFIER_PROMPT.format(total=pending.get("total"))},
+                {"role": "user", "content": message}]
+        for model in (self.model, self.fallback_model):
+            try:
+                res = await self.llm.chat.completions.create(model=model, messages=msgs, temperature=0, max_tokens=300,
+                                                             extra_body={"usage": {"include": True}})
+                stats["llm_calls"] += 1
+                if res.usage:
+                    stats["prompt_tokens"] += res.usage.prompt_tokens or 0
+                    stats["completion_tokens"] += res.usage.completion_tokens or 0
+                    stats["cost_usd"] += float((getattr(res.usage, "model_extra", None) or {}).get("cost") or 0)
+                word = re.findall(r"[A-Za-z]+", res.choices[0].message.content or "")
+                answer = word[0].upper() if word else ""
+                return {"CONFIRM": "confirm", "DECLINE": "decline"}.get(answer, "other")
+            except Exception:  # noqa: BLE001
+                log.warning("reply classifier failed on %s", model, exc_info=True)
+        return "other"
+
+    @staticmethod
+    def _set_chat_limit(args: dict, message: str, cons: dict, state: dict, emit) -> str:
+        """The model says what limit the user meant; code checks it and applies it to every later search and bill."""
+        try:
+            amount = int(args.get("max_total"))
+        except (TypeError, ValueError):
+            return _compact("set_chat_limit", False, {"error_code": "INVALID_ARGUMENT",
+                                                      "message": "max_total must be a whole number of rupees (0 removes it)."})
+        typed = {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", message)}
+        if amount > 0 and amount not in typed:
+            # A limit can only come from the user's own words, never from a tool result or the model's guess.
+            return _compact("set_chat_limit", False, {"error_code": "BLOCKED_BY_GENIE",
+                                                      "message": f"The user didn't type ₹{amount} in their message. Ask them what limit they want."})
+        if amount > 0:
+            cons["max_total"] = amount
+            label = f"Spending limit set to ₹{amount}"
+        else:
+            # No chat limit means the default: the profile budget, which the server enforces on every bill
+            # (a bill above it is shown with a notice and needs the user's yes).
+            cons.pop("max_total", None)
+            budget = (state.get("profile_seen") or {}).get("default_budget")
+            label = f"Back to your profile budget of ₹{budget}" if budget else "Spending limit removed"
+        state["constraints"] = cons
+        state.pop("pending", None)  # a bill made under the old limit is no longer the one being confirmed
+        emit(_event("step", id=f"limit_{int(time.time() * 1000) % 100000}", label=label, status="done"))
+        return json.dumps({"ok": True, "chat_limit": cons.get("max_total"),
+                           "profile_budget": (state.get("profile_seen") or {}).get("default_budget"),
+                           "note": "Applied. With no chat limit the profile budget applies. Call preview_order again "
+                                   "so the user sees the bill and can say yes."})
+
     async def _guarded_call(self, name: str, args: dict, message: str, cons: dict, state: dict, call, emit) -> str:
         """Apply Genie's code-level policy to one model-requested tool call; returns the tool message content."""
+        if name == "set_chat_limit":
+            return self._set_chat_limit(args, message, cons, state, emit)
         if name not in MODEL_TOOLS:
             err = {"error_code": "BLOCKED_BY_GENIE",
                    "message": f"{name} is not available to the assistant. Orders are placed by Genie's confirmation "
@@ -708,8 +806,8 @@ class Genie:
                     "error_code": "OVER_STATED_LIMIT",
                     "message": f"The cart total ₹{data['total']} is above the user's stated limit of ₹{limit}. "
                                "This preview was NOT offered for confirmation. Reduce the quantity or pick cheaper "
-                               "dishes (update_cart_item / add_to_cart), then call preview_order again; or ask the "
-                               "user if they want to raise the limit."}})
+                               "dishes (update_cart_item / add_to_cart), then call preview_order again; or, if the user "
+                               "has asked to raise or remove the limit, call set_chat_limit first."}})
             state["pending"] = self._pending_from(data)
             emit(_event("preview", **data))
             return _compact(name, ok, data)

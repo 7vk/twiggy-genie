@@ -123,9 +123,29 @@ def stated_diet(text: str) -> str | None:
     return None
 
 
+_AMOUNT = r"(?:rs\.?|₹|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d{2,6})\b(?!\s*(?:min|mins|minutes|people|persons))"
+_MAX_TOTAL_PATTERNS = [
+    # "under 300", "up to ₹600", "budget of 500"
+    re.compile(r"\b(?:under|below|less than|within|max(?:imum)?|upto|up to|budget(?: of)?|not more than)\s*" + _AMOUNT, re.I),
+    # "raise my limit to 600", "limit is 600", "change the budget to ₹800", "set limit 700"
+    re.compile(r"\b(?:limit|budget)\s*(?:is|to|of|=|:|at)?\s*(?:now\s+)?(?:to\s+)?" + _AMOUNT, re.I),
+    # Hinglish: "300 ke andar", "₹250 tak", "200 se kam"
+    re.compile(r"(?:rs\.?|₹|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d{2,6})\s*(?:ke andar|ke under|tak|se kam)\b", re.I),
+]
+_LIMIT_REMOVED = re.compile(r"\b(?:no (?:price |budget )?limit|remove (?:the |my )?(?:price |budget )?limit|"
+                            r"(?:any|whatever) (?:price|budget)|budget (?:doesn'?t|does not) matter|price (?:doesn'?t|does not) matter)\b", re.I)
+
+
 def stated_max_total(text: str) -> int | None:
-    m = re.search(r"\b(under|below|less than|within|max(?:imum)?|upto|up to|budget(?: of)?|not more than)\s*(?:rs\.?|₹|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d{2,6})\b(?!\s*(?:min|mins|minutes|people|persons))", text or "", re.I)
-    return int(m.group(2).replace(",", "")) if m else None
+    for pat in _MAX_TOTAL_PATTERNS:
+        if m := pat.search(text or ""):
+            return int(m.group(1).replace(",", ""))
+    return None
+
+
+def stated_limit_removed(text: str) -> bool:
+    """'no limit', 'remove the limit', 'any price': the user drops the spending limit they set earlier in the chat."""
+    return bool(_LIMIT_REMOVED.search(text or ""))
 
 
 def stated_max_eta(text: str) -> int | None:
